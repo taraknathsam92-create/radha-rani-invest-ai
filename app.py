@@ -560,3 +560,31 @@ elif page in ["গুরুত্বপূর্ণ নোট", "Important Notes
 st.sidebar.caption(
     "Radha Rani Invest AI • Prototype v0.2"
 )
+
+st.subheader("📊 Live IPO List")
+
+if st.session_state.live_ipo_data:
+    live_df = pd.DataFrame(st.session_state.live_ipo_data)
+
+    display_columns = {
+        "companyName": "Company Name",
+        "symbol": "Symbol",
+        "segment": "Segment",
+        "issuePrice": "Price Band",
+        "issueStartDate": "Open Date",
+        "issueEndDate": "Close Date",
+        "noOfTime": "Subscription"
+    }
+
+    available_columns = [
+        col for col in display_columns
+        if col in live_df.columns
+    ]
+
+    live_df = live_df[available_columns]
+    live_df = live_df.rename(columns=display_columns)
+
+    st.dataframe(live_df, use_container_width=True)
+
+else:
+    st.info("প্রথমে Refresh Live IPO Data বাটনে চাপ দিন।")
