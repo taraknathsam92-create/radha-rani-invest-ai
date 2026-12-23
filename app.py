@@ -58,14 +58,14 @@ def normalize_df(df: pd.DataFrame) -> pd.DataFrame:
   return out[COLUMNS]
 
 
-def parse_upper_price(price_band: str) -> float:
-  if not price_band or pd.isna(price_band):
+def parse_upper_price(price_band) -> float:
+  if price_band is None or pd.isna(price_band):
     return 0.0
   nums = re.findall(r"\d+(?:\.\d+)?", str(price_band).replace(",", ""))
   return float(nums[-1]) if nums else 0.0
 
 
-def get_ipo_status(open_date_str: str, close_date_str: str) -> str:
+def get_ipo_status(open_date_str, close_date_str) -> str:
   today = date.today()
   try:
     od = pd.to_datetime(open_date_str, errors="coerce")
@@ -172,7 +172,6 @@ def calculate_ipo_verdict(revenue, pat, debt, gmp, upper_price, sub):
   score = 0
   reasons = []
 
-  # 1. GMP % (Unofficial) - max 35 pts
   gmp_pct = (gmp / upper_price * 100) if upper_price > 0 else 0.0
   if gmp_pct >= 30:
     score += 35
@@ -186,7 +185,6 @@ def calculate_ipo_verdict(revenue, pat, debt, gmp, upper_price, sub):
   else:
     reasons.append(f"Very weak/no GMP ({gmp_pct:.1f}%)")
 
-  # 2. Subscription - max 25 pts
   if sub >= 20:
     score += 25
     reasons.append(f"High demand ({sub:.1f}x subscribed)")
@@ -199,7 +197,6 @@ def calculate_ipo_verdict(revenue, pat, debt, gmp, upper_price, sub):
   else:
     reasons.append(f"Low subscription ({sub:.1f}x)")
 
-  # 3. Profitability (PAT & Margin) - max 20 pts
   margin = (pat / revenue * 100) if revenue > 0 else 0.0
   if pat > 0 and margin >= 10:
     score += 20
@@ -210,7 +207,6 @@ def calculate_ipo_verdict(revenue, pat, debt, gmp, upper_price, sub):
   else:
     reasons.append("Company is not profitable (PAT <= 0)")
 
-  # 4. Debt Safety - max 20 pts
   if pat > 0:
     d_to_p = debt / pat
     if d_to_p <= 1:
@@ -225,7 +221,6 @@ def calculate_ipo_verdict(revenue, pat, debt, gmp, upper_price, sub):
     score += 20
     reasons.append("Debt-free balance sheet")
 
-  # Final Verdict
   if score >= 75:
     verdict = "🟢 APPLY"
   elif score >= 50:
@@ -270,7 +265,6 @@ def get_live_ipo_data():
     return None
 
 
-# SESSION STATE
 if "language" not in st.session_state:
   st.session_state.language = "বাংলা"
 
@@ -300,7 +294,6 @@ if "live_ipo_data" not in st.session_state:
   st.session_state.live_ipo_data = None
 
 
-# SIDEBAR
 st.sidebar.title("🌸 Radha Rani Invest AI")
 st.session_state.language = st.sidebar.selectbox(
     "Language / ভাষা",
@@ -378,7 +371,6 @@ if st.sidebar.button("🔄 Refresh Live IPO Data"):
     st.sidebar.error(tr("Live data পাওয়া যায়নি।", "Live data unavailable."))
 
 
-# MAIN HEADER
 st.title("🌸 Radha Rani Invest AI")
 st.caption(
     tr(
@@ -389,7 +381,6 @@ st.caption(
 
 df = normalize_df(st.session_state.ipo_data)
 
-# Pre-compute Verdict & Live Timeline Status for all rows
 if not df.empty:
   verdicts = []
   scores = []
@@ -421,7 +412,6 @@ if not df.empty:
   df["AI Verdict"] = verdicts
 
 
-# DASHBOARD
 if page in ["ড্যাশবোর্ড", "Dashboard"]:
   st.subheader(tr("আপনার IPO Dashboard", "Your IPO Dashboard"))
 
@@ -488,7 +478,6 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
     )
 
 
-# IPO DATABASE
 elif page == "IPO Database":
   st.subheader("IPO Database")
   seg_filter = st.multiselect(
@@ -504,151 +493,3 @@ elif page == "IPO Database":
   view = df[df["Segment"].isin(seg_filter)]
   if search:
     view = view[
-        view["IPO Name"].astype(str).str.lower().str.contains(search, na=False)
-        | view["Symbol"].astype(str).str.lower().str.contains(search, na=False)
-    ]
-  st.dataframe(view, use_container_width=True, hide_index=True)
-
-  # Per-IPO Report Link & Upload
-  st.divider()
-  st.subheader(
-      tr(
-          "IPO অনুযায়ী Report Download Link ও Upload",
-          "Per-IPO Report Link & Upload",
-      )
-  )
-  if not df.empty:
-    selected_ipo = st.selectbox(
-        tr("IPO বেছে নিন", "Select IPO"),
-        df["IPO Name"].tolist(),
-        key="per_ipo_select",
-    )
-    cur_row = df[df["IPO Name"] == selected_ipo].iloc[-1]
-    exch_link, search_link = make_ipo_report_links(
-        selected_ipo,
-        str(cur_row.get("Symbol", "") or ""),
-        str(cur_row.get("Exchange", "NSE") or "NSE"),
-    )
-
-    l1, l2 = st.columns(2)
-    l1.link_button("🌐 Exchange IPO Page", exch_link)
-    l2.link_button("📄 RHP / Report Search", search_link)
-
-    rep_file = st.file_uploader(
-        tr(
-            "এই IPO-র Report Upload করুন (CSV, XLSX, XLS, JSON, PDF, TXT, HTML)",
-            "Upload report (CSV, XLSX, XLS, JSON, PDF, TXT, HTML)",
-        ),
-        type=["csv", "xlsx", "xls", "json", "pdf", "txt", "html"],
-        key="per_ipo_uploader",
-    )
-
-    if rep_file is not None:
-      try:
-        parsed_df = parse_uploaded_report(rep_file)
-        st.dataframe(parsed_df, use_container_width=True, hide_index=True)
-
-        if st.button(
-            tr("এই তথ্য IPO Row-তে বসান", "Apply Extracted Data to IPO"),
-            key="apply_per_ipo",
-        ):
-          top = parsed_df.iloc[0].to_dict()
-          mapped = {RENAME_MAP.get(k, k): v for k, v in top.items()}
-
-          base = normalize_df(st.session_state.ipo_data)
-          mask = base["IPO Name"].astype(str) == selected_ipo
-          for col in [
-              "Price Band (₹)",
-              "Lot Size",
-              "Issue Size (₹ Cr)",
-              "Revenue (₹ Cr)",
-              "PAT (₹ Cr)",
-              "Debt (₹ Cr)",
-              "GMP (₹)",
-              "Subscription (x)",
-          ]:
-            if (
-                col in mapped
-                and pd.notna(mapped[col])
-                and str(mapped[col]).strip() != ""
-            ):
-              base.loc[mask, col] = mapped[col]
-          base.loc[mask, "Updated At"] = datetime.now().strftime(
-              "%Y-%m-%d %H:%M"
-          )
-          st.session_state.ipo_data = normalize_df(base)
-          st.success(
-              tr(
-                  "ডেটা আপডেট হয়েছে! AI Analysis ও Dashboard দেখুন।",
-                  "Row updated! Check AI Analysis & Dashboard.",
-              )
-          )
-      except Exception as e:
-        st.error(f"Could not parse report: {e}")
-
-
-# ADD NEW IPO
-elif page in ["নতুন IPO যোগ করুন", "Add IPO"]:
-  st.subheader(tr("নতুন IPO-র তথ্য যোগ করুন", "Add a new IPO"))
-  with st.form("add_ipo"):
-    name = st.text_input(tr("কোম্পানির নাম", "IPO / Company name"))
-    symbol = st.text_input("Symbol (optional)").upper()
-    segment = st.selectbox("Segment", ["Mainboard", "SME"])
-    exchange = st.selectbox("Exchange", ["NSE", "BSE"])
-    col1, col2 = st.columns(2)
-    with col1:
-      open_date = st.date_input(tr("খোলার তারিখ", "Open date"), value=date.today())
-      close_date = st.date_input(
-          tr("বন্ধের তারিখ", "Close date"), value=date.today()
-      )
-      price_band = st.text_input("Price Band (e.g. 100-110)")
-      lot_size = st.number_input("Lot Size (shares)", min_value=0, step=1)
-    with col2:
-      issue_size = st.number_input("Issue Size (₹ Cr)", min_value=0.0, step=1.0)
-      revenue = st.number_input("Revenue (₹ Cr)", min_value=0.0, step=1.0)
-      pat = st.number_input("PAT (₹ Cr)", min_value=-100000.0, step=1.0)
-      debt = st.number_input("Debt (₹ Cr)", min_value=0.0, step=1.0)
-    gmp = st.number_input("GMP (₹) — unofficial", value=0.0, step=1.0)
-    subscription = st.number_input("Subscription (x)", min_value=0.0, step=0.1)
-
-    if st.form_submit_button(tr("IPO সংরক্ষণ করুন", "Save IPO")):
-      if not name.strip():
-        st.error(tr("কোম্পানির নাম লিখুন।", "Please enter a company name."))
-      else:
-        row = {
-            "IPO Name": name.strip(),
-            "Symbol": symbol.strip(),
-            "Segment": segment,
-            "Exchange": exchange,
-            "Open Date": str(open_date),
-            "Close Date": str(close_date),
-            "Price Band (₹)": price_band,
-            "Lot Size": int(lot_size),
-            "Issue Size (₹ Cr)": float(issue_size),
-            "Revenue (₹ Cr)": float(revenue),
-            "PAT (₹ Cr)": float(pat),
-            "Debt (₹ Cr)": float(debt),
-            "GMP (₹)": float(gmp),
-            "Subscription (x)": float(subscription),
-            "Status": "Manually entered",
-            "Updated At": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        }
-        st.session_state.ipo_data = normalize_df(
-            pd.concat(
-                [st.session_state.ipo_data, pd.DataFrame([row])],
-                ignore_index=True,
-            )
-        )
-        st.success(tr("তথ্য যোগ হয়েছে।", "IPO record added."))
-
-
-# AI ANALYSIS
-elif page == "AI Analysis":
-  st.subheader(
-      tr("প্রাথমিক IPO Analysis ও Recommendation", "IPO Analysis & Recommendation")
-  )
-  if df.empty:
-    st.warning(tr("প্রথমে IPO যোগ করুন।", "Add an IPO first."))
-  else:
-    chosen = st.selectbox("Select IPO", df["IPO Name"].tolist())
-    row = df[df["IPO Name"] == cho
