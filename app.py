@@ -46,7 +46,7 @@ page = st.sidebar.radio(
      tr("গুরুত্বপূর্ণ নোট", "Important Notes")]
 )
 
-st.title("📊 IPO Intelligence AI")
+st.title("📊 Radha Rani Invest AI")
 st.caption(tr("Mainboard ও SME IPO গবেষণা, তুলনা এবং Listing Gain পরিকল্পনার জন্য",
               "Research, compare and plan around Mainboard and SME IPOs"))
 
