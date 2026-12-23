@@ -1,5 +1,4 @@
-# IPO Intelligence AI — Starter v0.1
-
+# Radha Rani Invest AI
 A beginner-friendly Streamlit prototype for tracking Mainboard and SME IPOs.
 
 ## What this starter includes
