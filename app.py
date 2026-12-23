@@ -1,7 +1,10 @@
 from datetime import date, datetime
+import hashlib
 import io
 import json
+import os
 import re
+import secrets
 import time
 from urllib.parse import quote_plus
 import pandas as pd
@@ -13,6 +16,8 @@ st.set_page_config(
     page_icon="🌸",
     layout="wide"
 )
+
+USERS_FILE = "users.json"
 
 st.markdown(
     """
@@ -283,6 +288,129 @@ def tr(bn: str, en: str) -> str:
     return bn if st.session_state.get("language", "বাংলা") == "বাংলা" else en
 
 
+# AUTH HELPERS
+def hash_password(password: str, salt: str | None = None) -> str:
+    if salt is None:
+        salt = secrets.token_hex(8)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return f"{salt}${digest}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    salt, expected = stored_hash.split("$", 1)
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return secrets.compare_digest(actual, expected)
+
+
+def load_users() -> dict:
+    users = {}
+    if os.path.exists(USERS_FILE):
+        try:
+            with open(USERS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    users.update(data)
+        except Exception:
+            pass
+
+    # Optional seed admin from Streamlit Secrets (never hardcoded in code)
+    admin_user = str(st.secrets.get("ADMIN_USERNAME", "")).strip().lower()
+    admin_pass = str(st.secrets.get("ADMIN_PASSWORD", "")).strip()
+    if admin_user and admin_pass and admin_user not in users:
+        users[admin_user] = {
+            "name": "Admin",
+            "email": "",
+            "role": "admin",
+            "password_hash": hash_password(admin_pass),
+            "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        }
+    return users
+
+
+def save_users(users: dict) -> None:
+    with open(USERS_FILE, "w", encoding="utf-8") as f:
+        json.dump(users, f, indent=2)
+
+
+def render_auth_gate():
+    st.markdown(
+        """
+        <div class="rr-hero">
+            <div class="rr-logo-wrap">
+                <div class="rr-logo-mark">RR</div>
+                <div>
+                    <div class="rr-pill">SECURE ACCESS</div>
+                    <h1>Radha Rani Invest AI</h1>
+                    <p>Login korun ba notun account toiri kore IPO terminal-e dhukun</p>
+                </div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    users = load_users()
+    tab_login, tab_signup = st.tabs(["🔐 Login", "✨ Create Account"])
+
+    with tab_login:
+        with st.form("login_form"):
+            u_in = st.text_input("Username / Email").strip().lower()
+            p_in = st.text_input("Password", type="password")
+            submitted = st.form_submit_button("Login")
+            if submitted:
+                matched_key = None
+                for k, info in users.items():
+                    if k == u_in or str(info.get("email", "")).lower() == u_in:
+                        matched_key = k
+                        break
+                if matched_key and verify_password(p_in, users[matched_key].get("password_hash", "")):
+                    st.session_state.auth_user = {
+                        "username": matched_key,
+                        "name": users[matched_key].get("name", matched_key),
+                        "role": users[matched_key].get("role", "member"),
+                    }
+                    st.rerun()
+                else:
+                    st.error("Invalid username/email ba password.")
+
+    with tab_signup:
+        with st.form("signup_form"):
+            full_name = st.text_input("Full Name")
+            username = st.text_input("Username (lowercase, e.g. rahul_ipo)").strip().lower()
+            email = st.text_input("Email (optional)").strip().lower()
+            role = st.selectbox("Access Role", ["member", "viewer"])
+            pw1 = st.text_input("Create Password (min 6 chars)", type="password")
+            pw2 = st.text_input("Confirm Password", type="password")
+            created = st.form_submit_button("Create Account")
+            if created:
+                if not username or len(username) < 3:
+                    st.error("Username অন্তত ৩ অক্ষরের হতে হবে।")
+                elif username in users:
+                    st.error("এই username ইতিমধ্যে নেওয়া হয়েছে।")
+                elif len(pw1) < 6:
+                    st.error("Password অন্তত ৬ অক্ষরের হতে হবে।")
+                elif pw1 != pw2:
+                    st.error("Password দুটি মেলেনি।")
+                else:
+                    users[username] = {
+                        "name": full_name.strip() or username,
+                        "email": email,
+                        "role": role,
+                        "password_hash": hash_password(pw1),
+                        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    }
+                    save_users(users)
+                    st.session_state.auth_user = {
+                        "username": username,
+                        "name": users[username]["name"],
+                        "role": role,
+                    }
+                    st.success("Account তৈরি হয়েছে! App-এ প্রবেশ করছেন...")
+                    st.rerun()
+
+
 def normalize_df(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     for col in COLUMNS:
@@ -495,41 +623,36 @@ def get_live_ipo_data():
 # SESSION STATE INIT
 st.session_state.setdefault("language", "বাংলা")
 st.session_state.setdefault("live_ipo_data", None)
+st.session_state.setdefault("auth_user", None)
 
+# Demo data removed — starts empty until live refresh, upload, or manual add
 if "ipo_data" not in st.session_state:
-    st.session_state.ipo_data = normalize_df(pd.DataFrame([{
-        "IPO Name": "Demo Industries Ltd",
-        "Symbol": "DEMO",
-        "Segment": "Mainboard",
-        "Exchange": "NSE",
-        "Open Date": "2026-12-01",
-        "Close Date": "2026-12-03",
-        "Price Band (₹)": "100-110",
-        "Lot Size": 135,
-        "Issue Size (₹ Cr)": 500.0,
-        "Revenue (₹ Cr)": 800.0,
-        "PAT (₹ Cr)": 55.0,
-        "Debt (₹ Cr)": 120.0,
-        "GMP (₹)": 12.0,
-        "Subscription (x)": 8.5,
-        "Status": "Example only",
-        "Updated At": datetime.now().strftime("%Y-%m-%d %H:%M")
-    }]))
+    st.session_state.ipo_data = normalize_df(pd.DataFrame(columns=COLUMNS))
+
+# REQUIRE LOGIN / ACCOUNT CREATION
+if st.session_state.auth_user is None:
+    render_auth_gate()
+    st.stop()
 
 
 # SIDEBAR
+current_user = st.session_state.auth_user
 st.sidebar.markdown(
-    """
+    f"""
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
         <div style="width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#f59e0b,#10b981);display:flex;align-items:center;justify-content:center;font-weight:900;color:#0b1320;">RR</div>
         <div>
             <div style="font-weight:800;font-size:1rem;line-height:1.1;color:#ffffff;">Radha Rani Invest AI</div>
-            <div style="font-size:0.74rem;color:#93c5fd;">NSE • SME Terminal</div>
+            <div style="font-size:0.74rem;color:#93c5fd;">{current_user['name']} ({current_user['role']})</div>
         </div>
     </div>
     """,
     unsafe_allow_html=True,
 )
+
+if st.sidebar.button("🚪 Logout"):
+    st.session_state.auth_user = None
+    st.rerun()
 
 st.session_state.language = st.sidebar.selectbox(
     "Language / ভাষা",
@@ -688,6 +811,11 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
                 """,
                 unsafe_allow_html=True,
             )
+    else:
+        st.info(tr(
+            "এখনো কোনো IPO ডেটা নেই। Sidebar-এর 'Refresh Live IPO Data' চাপুন বা 'নতুন IPO যোগ করুন' থেকে যোগ করুন।",
+            "No IPO rows yet. Click 'Refresh Live IPO Data' in the sidebar or add an IPO manually."
+        ))
 
     front_cols = [
         c for c in [
@@ -974,4 +1102,4 @@ else:
         "- IPOs involve risk of capital loss; this app is not an investment adviser."
     ))
 
-st.sidebar.caption("Radha Rani Invest AI • v1.7")
+st.sidebar.caption("Radha Rani Invest AI • v1.8")
