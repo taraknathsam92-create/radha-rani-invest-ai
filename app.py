@@ -20,48 +20,70 @@ st.markdown(
     /* Main Dashboard Navy-Blue Theme */
     [data-testid="stAppViewContainer"] {
         background: linear-gradient(180deg, #071326 0%, #0b1d38 55%, #0f274a 100%) !important;
-        color: #e2e8f0 !important;
+        color: #f1f5f9 !important;
     }
     [data-testid="stHeader"] {
-        background: transparent !important;
+        background: rgba(7, 19, 38, 0.85) !important;
     }
-    .stMarkdown, .stText, label, .stCaption {
+
+    /* Fix Top-Left Sidebar Toggle (>>) & Header Buttons */
+    [data-testid="stSidebarCollapseButton"] button,
+    [data-testid="stBaseButton-headerNoPadding"],
+    header button {
+        color: #f8fafc !important;
+        background: rgba(30, 58, 138, 0.65) !important;
+        border: 1px solid rgba(147, 197, 253, 0.45) !important;
+        border-radius: 10px !important;
+    }
+    [data-testid="stSidebarCollapseButton"] svg,
+    header svg {
+        fill: #f8fafc !important;
+        color: #f8fafc !important;
+    }
+
+    .stMarkdown, .stText, label, .stCaption, p, span {
         color: #e2e8f0;
     }
 
-    /* Tabs (All IPOs / Mainboard / SME) & Radio Labels Visibility */
-    .stTabs [data-baseweb="tab"],
-    .stTabs [data-baseweb="tab"] p,
-    .stTabs [data-baseweb="tab"] span,
-    .stTabs [data-baseweb="tab"] div {
+    /* Tabs (All IPOs / Mainboard / SME) High Contrast */
+    button[role="tab"],
+    button[role="tab"] * {
         color: #cbd5e1 !important;
-        font-weight: 600 !important;
+        font-weight: 700 !important;
+        opacity: 1 !important;
     }
-    .stTabs [aria-selected="true"],
-    .stTabs [aria-selected="true"] p,
-    .stTabs [aria-selected="true"] span,
-    .stTabs [aria-selected="true"] div {
+    button[role="tab"][aria-selected="true"],
+    button[role="tab"][aria-selected="true"] * {
         color: #ffffff !important;
         font-weight: 800 !important;
     }
-    .stTabs [data-baseweb="tab-highlight"] {
-        background-color: #38bdf8 !important;
+    [data-baseweb="tab-list"] {
+        gap: 8px !important;
     }
+    [data-baseweb="tab-highlight"] {
+        background-color: #38bdf8 !important;
+        height: 3px !important;
+    }
+
+    /* Radio & Widget Labels High Contrast */
     [data-testid="stWidgetLabel"],
-    [data-testid="stWidgetLabel"] p,
+    [data-testid="stWidgetLabel"] *,
     [data-testid="stRadio"] label,
-    [data-testid="stRadio"] label p {
-        color: #e2e8f0 !important;
+    [data-testid="stRadio"] label * {
+        color: #f1f5f9 !important;
         font-weight: 600 !important;
+        opacity: 1 !important;
     }
 
     /* Sidebar Blue Theme & Tab Menu */
     section[data-testid="stSidebar"] {
         background: linear-gradient(180deg, #0b1f3a 0%, #102a4c 60%, #163a66 100%) !important;
         color: #f8fafc !important;
+        border-right: 1px solid rgba(147, 197, 253, 0.25) !important;
     }
     section[data-testid="stSidebar"] * {
-        color: #e2e8f0;
+        color: #f1f5f9 !important;
+        opacity: 1 !important;
     }
     section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] > div {
         background: #17355c !important;
@@ -75,13 +97,13 @@ st.markdown(
         gap: 7px !important;
     }
     section[data-testid="stSidebar"] div[role="radiogroup"] > label {
-        background: rgba(255, 255, 255, 0.08) !important;
-        border: 1px solid rgba(147, 197, 253, 0.25) !important;
+        background: rgba(255, 255, 255, 0.09) !important;
+        border: 1px solid rgba(147, 197, 253, 0.30) !important;
         border-radius: 11px !important;
         padding: 10px 14px !important;
         margin-bottom: 0 !important;
         font-weight: 600 !important;
-        color: #e2e8f0 !important;
+        color: #f1f5f9 !important;
         cursor: pointer !important;
         transition: all 0.15s ease;
     }
@@ -89,14 +111,14 @@ st.markdown(
         display: none !important;
     }
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:hover {
-        background: rgba(59, 130, 246, 0.25) !important;
+        background: rgba(59, 130, 246, 0.28) !important;
         border-color: #60a5fa !important;
     }
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {
         background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
         border-color: #93c5fd !important;
         color: #ffffff !important;
-        box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35) !important;
+        box-shadow: 0 6px 16px rgba(37, 99, 235, 0.38) !important;
     }
 
     /* Sidebar Refresh Button */
@@ -952,4 +974,4 @@ else:
         "- IPOs involve risk of capital loss; this app is not an investment adviser."
     ))
 
-st.sidebar.caption("Radha Rani Invest AI • v1.6")
+st.sidebar.caption("Radha Rani Invest AI • v1.7")
