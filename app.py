@@ -17,25 +17,59 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    /* Sidebar Tab / Pill Menu */
+    /* Sidebar Blue Theme & Tab Menu */
+    section[data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #0b1f3a 0%, #102a4c 60%, #163a66 100%) !important;
+        color: #f8fafc !important;
+    }
+    section[data-testid="stSidebar"] * {
+        color: #e2e8f0;
+    }
+    section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] > div {
+        background: #17355c !important;
+        border: 1px solid #3b82f6 !important;
+        color: #ffffff !important;
+        border-radius: 10px !important;
+    }
+
+    /* Hide radio circles and turn each menu item into a tab */
+    section[data-testid="stSidebar"] div[role="radiogroup"] {
+        gap: 7px !important;
+    }
     section[data-testid="stSidebar"] div[role="radiogroup"] > label {
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
-        border-radius: 10px;
-        padding: 9px 12px;
-        margin-bottom: 6px;
-        font-weight: 600;
-        color: #0f172a;
+        background: rgba(255, 255, 255, 0.08) !important;
+        border: 1px solid rgba(147, 197, 253, 0.25) !important;
+        border-radius: 11px !important;
+        padding: 10px 14px !important;
+        margin-bottom: 0 !important;
+        font-weight: 600 !important;
+        color: #e2e8f0 !important;
+        cursor: pointer !important;
         transition: all 0.15s ease;
     }
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label > div:first-child {
+        display: none !important;
+    }
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:hover {
-        border-color: #0f766e;
+        background: rgba(59, 130, 246, 0.25) !important;
+        border-color: #60a5fa !important;
     }
     section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {
-        background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
-        color: #ffffff;
-        border-color: #0f766e;
-        box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25);
+        background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+        border-color: #93c5fd !important;
+        color: #ffffff !important;
+        box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35) !important;
+    }
+
+    /* Sidebar Refresh Button */
+    section[data-testid="stSidebar"] .stButton > button {
+        width: 100%;
+        background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%) !important;
+        color: #ffffff !important;
+        border: 1px solid #93c5fd !important;
+        border-radius: 11px !important;
+        font-weight: 700 !important;
+        padding: 10px 14px !important;
     }
 
     /* Hero + Logo Mark */
@@ -424,8 +458,8 @@ st.sidebar.markdown(
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
         <div style="width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#f59e0b,#10b981);display:flex;align-items:center;justify-content:center;font-weight:900;color:#0b1320;">RR</div>
         <div>
-            <div style="font-weight:800;font-size:1rem;line-height:1.1;">Radha Rani Invest AI</div>
-            <div style="font-size:0.74rem;color:#64748b;">NSE • SME Terminal</div>
+            <div style="font-weight:800;font-size:1rem;line-height:1.1;color:#ffffff;">Radha Rani Invest AI</div>
+            <div style="font-size:0.74rem;color:#93c5fd;">NSE • SME Terminal</div>
         </div>
     </div>
     """,
@@ -875,4 +909,4 @@ else:
         "- IPOs involve risk of capital loss; this app is not an investment adviser."
     ))
 
-st.sidebar.caption("Radha Rani Invest AI • v1.3")
+st.sidebar.caption("Radha Rani Invest AI • v1.4")
