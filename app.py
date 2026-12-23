@@ -2,6 +2,7 @@ from datetime import date, datetime
 import io
 import json
 import re
+import time
 from urllib.parse import quote_plus
 import pandas as pd
 import requests
@@ -11,6 +12,64 @@ st.set_page_config(
     page_title="Radha Rani Invest AI",
     page_icon="🌸",
     layout="wide"
+)
+
+st.markdown(
+    """
+    <style>
+    .rr-hero {
+        background: linear-gradient(135deg, #111827 0%, #1f2937 60%, #0f766e 100%);
+        color: #f9fafb;
+        padding: 22px 24px;
+        border-radius: 16px;
+        margin-bottom: 18px;
+        border: 1px solid rgba(255,255,255,0.08);
+    }
+    .rr-hero h1 {
+        margin: 0 0 6px 0;
+        font-size: 1.75rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #f9fafb;
+    }
+    .rr-hero p {
+        margin: 0;
+        color: #d1d5db;
+        font-size: 0.95rem;
+    }
+    .rr-card {
+        background: #ffffff;
+        border: 1px solid #e5e7eb;
+        border-radius: 14px;
+        padding: 14px 16px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        margin-bottom: 10px;
+    }
+    .rr-label {
+        font-size: 0.78rem;
+        color: #6b7280;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-bottom: 4px;
+    }
+    .rr-value {
+        font-size: 1.55rem;
+        font-weight: 700;
+        color: #111827;
+    }
+    .rr-badge {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        background: #ecfdf5;
+        color: #065f46;
+        margin-bottom: 6px;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 COLUMNS = [
@@ -332,13 +391,7 @@ if st.sidebar.button("🔄 Refresh Live IPO Data"):
         st.sidebar.error(tr("Live data পাওয়া যায়নি।", "Live data unavailable."))
 
 
-# HEADER & ENRICHED DF
-st.title("🌸 Radha Rani Invest AI")
-st.caption(tr(
-    "Mainboard ও SME IPO গবেষণা, তুলনা এবং Listing Gain পরিকল্পনার জন্য",
-    "Research, compare and plan around Mainboard and SME IPOs"
-))
-
+# ENRICHED DF
 df = normalize_df(st.session_state.ipo_data)
 if not df.empty:
     scores, verdicts, statuses = [], [], []
@@ -360,15 +413,68 @@ if not df.empty:
     df["AI Verdict"] = verdicts
 
 
-# 1. DASHBOARD
+# 1. DASHBOARD (PROFESSIONAL HOME)
 if page in ["ড্যাশবোর্ড", "Dashboard"]:
-    st.subheader(tr("আপনার IPO Dashboard", "Your IPO Dashboard"))
+    st.markdown(
+        f"""
+        <div class="rr-hero">
+            <div class="rr-badge">NSE • SME • AI RESEARCH</div>
+            <h1>🌸 Radha Rani Invest AI</h1>
+            <p>{tr(
+                "Mainboard ও SME IPO যাচাই, তুলনা এবং Listing Gain বিশ্লেষণের ব্যক্তিগত ড্যাশবোর্ড",
+                "Executive workspace to track, score, and compare Mainboard & SME IPOs"
+            )}</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric(tr("মোট IPO", "Total IPOs"), len(df))
-    c2.metric("🟢 Open Now", int((df["Live Status"] == "Open").sum()) if "Live Status" in df else 0)
-    c3.metric("🟡 Upcoming", int((df["Live Status"] == "Upcoming").sum()) if "Live Status" in df else 0)
-    c4.metric("✅ Apply Candidates", int((df["AI Verdict"] == "🟢 APPLY").sum()) if "AI Verdict" in df else 0)
+    total_ipos = len(df)
+    open_cnt = int((df["Live Status"] == "Open").sum()) if "Live Status" in df else 0
+    up_cnt = int((df["Live Status"] == "Upcoming").sum()) if "Live Status" in df else 0
+    apply_cnt = int((df["AI Verdict"] == "🟢 APPLY").sum()) if "AI Verdict" in df else 0
+
+    kpis = [
+        (tr("মোট IPO", "Total IPOs"), total_ipos),
+        ("Open Now", open_cnt),
+        ("Upcoming", up_cnt),
+        ("Apply Candidates", apply_cnt),
+    ]
+    cols = st.columns(4)
+    for col, (lbl, val) in zip(cols, kpis):
+        col.markdown(
+            f"""
+            <div class="rr-card">
+                <div class="rr-label">{lbl}</div>
+                <div class="rr-value">{val}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    if not df.empty and "Score" in df.columns:
+        st.write("")
+        top_df = df.sort_values("Score", ascending=False).head(3)
+        st.markdown(f"**{tr('শীর্ষ স্কোরিং IPO', 'Top Scored IPOs')}**")
+        t_cols = st.columns(len(top_df))
+        for col, (_, r) in zip(t_cols, top_df.iterrows()):
+            col.markdown(
+                f"""
+                <div class="rr-card">
+                    <div class="rr-badge">{r.get('Segment', 'IPO')} • {r.get('Live Status', '')}</div>
+                    <div style="font-weight:700;font-size:1rem;color:#111827;">{r.get('IPO Name', '')}</div>
+                    <div style="font-size:0.88rem;color:#374151;margin-top:4px;">
+                        Score: <b>{r.get('Score', 0)}/100</b> · GMP: ₹{safe_num(r.get('GMP (₹)')):,.0f}
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+    st.write("")
+    front_cols = [c for c in ["IPO Name", "Segment", "Live Status", "Score", "AI Verdict", "GMP (₹)", "Subscription (x)", "Price Band (₹)", "Lot Size", "Open Date", "Close Date"] if c in df.columns]
+    rest_cols = [c for c in df.columns if c not in front_cols]
+    ordered_cols = front_cols + rest_cols
 
     tabs = st.tabs(["All IPOs", "Mainboard", "SME"])
     for idx, tab_name in enumerate(["All", "Mainboard", "SME"]):
@@ -382,11 +488,17 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
             )
             if st_filter != "All" and "Live Status" in sub_df.columns:
                 sub_df = sub_df[sub_df["Live Status"] == st_filter]
-            st.dataframe(sub_df, use_container_width=True, hide_index=True)
+            st.dataframe(sub_df[ordered_cols], use_container_width=True, hide_index=True)
+
+    st.caption(tr(
+        "এটি rule-based ও AI-assisted প্রাথমিক বিশ্লেষণ; SEBI-registered বিনিয়োগ পরামর্শ নয়।",
+        "Preliminary rule-based & AI-assisted research only; not SEBI-registered investment advice."
+    ))
 
 
 # 2. IPO DATABASE + PER-IPO REPORT LINK & UPLOAD
 elif page == "IPO Database":
+    st.title("🌸 Radha Rani Invest AI")
     st.subheader("IPO Database")
     segs = st.multiselect("Segment", ["Mainboard", "SME"], default=["Mainboard", "SME"])
     q = st.text_input(tr("কোম্পানি বা Symbol খুঁজুন", "Search company or symbol")).strip().lower()
@@ -439,6 +551,7 @@ elif page == "IPO Database":
 
 # 3. ADD NEW IPO
 elif page in ["নতুন IPO যোগ করুন", "Add IPO"]:
+    st.title("🌸 Radha Rani Invest AI")
     st.subheader(tr("নতুন IPO-র তথ্য যোগ করুন", "Add a new IPO"))
     with st.form("add_ipo_form"):
         name = st.text_input(tr("কোম্পানির নাম", "Company Name"))
@@ -487,8 +600,9 @@ elif page in ["নতুন IPO যোগ করুন", "Add IPO"]:
                 st.success(tr("নতুন IPO যোগ হয়েছে!", "IPO added!"))
 
 
-# 4. AI ANALYSIS (Rule-Based + Gemini AI Analyst)
+# 4. AI ANALYSIS (Rule-Based + Gemini AI Analyst with 503 Auto-Retry)
 elif page == "AI Analysis":
+    st.title("🌸 Radha Rani Invest AI")
     st.subheader(tr("IPO Analysis ও Recommendation", "IPO Analysis & Recommendation"))
     if df.empty:
         st.warning(tr("প্রথমে একটি IPO যোগ করুন।", "Add an IPO first."))
@@ -551,12 +665,32 @@ Debt (₹ Cr): {debt}
 Subscription (x): {sub}
 GMP (₹ - unofficial): {gmp}
 """
+                    resp = None
+                    last_err = None
                     with st.spinner("AI analyzing..."):
-                        resp = client.models.generate_content(
-                            model="gemini-3.5-flash-lite",
-                            contents=prompt
-                        )
-                    st.markdown(resp.text)
+                        for attempt in range(2):
+                            try:
+                                resp = client.models.generate_content(
+                                    model="gemini-3.5-flash-lite",
+                                    contents=prompt
+                                )
+                                break
+                            except Exception as e:
+                                last_err = e
+                                if "503" in str(e) or "UNAVAILABLE" in str(e):
+                                    time.sleep(1.5 * (attempt + 1))
+                                    continue
+                                raise
+
+                    if resp is not None and getattr(resp, "text", None):
+                        st.markdown(resp.text)
+                    else:
+                        st.warning(tr(
+                            "Gemini সার্ভার এই মুহূর্তে ব্যস্ত (503)। নিচের Rule-Based Verdict ব্যবহার করুন বা একটু পরে আবার চেষ্টা করুন।",
+                            "Gemini is temporarily busy (503). Rely on the Rule-Based Verdict above or retry shortly."
+                        ))
+                        if last_err:
+                            st.caption(f"Details: {last_err}")
                 except Exception as e:
                     st.error(f"AI Error: {e}")
 
@@ -568,6 +702,7 @@ GMP (₹ - unofficial): {gmp}
 
 # 5. IMPORT / EXPORT
 elif page in ["তথ্য Import / Export", "Import / Export"]:
+    st.title("🌸 Radha Rani Invest AI")
     st.subheader(tr("CSV / Excel Import ও Export", "CSV / Excel Import & Export"))
     up = st.file_uploader(
         tr("CSV বা Excel ফাইল আপলোড করুন", "Upload CSV or Excel file"),
@@ -610,6 +745,7 @@ elif page in ["তথ্য Import / Export", "Import / Export"]:
 
 # 6. IMPORTANT NOTES
 else:
+    st.title("🌸 Radha Rani Invest AI")
     st.subheader(tr("গুরুত্বপূর্ণ সীমাবদ্ধতা ও নিরাপত্তা", "Important Limitations & Security"))
     st.markdown(tr(
         "- GMP অনানুষ্ঠানিক; exchange-confirmed ডেটা নয়।\n"
@@ -620,4 +756,4 @@ else:
         "- IPOs involve risk of capital loss; this app is not an investment adviser."
     ))
 
-st.sidebar.caption("Radha Rani Invest AI • v1.1")
+st.sidebar.caption("Radha Rani Invest AI • v1.2")
