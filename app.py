@@ -17,52 +17,136 @@ st.set_page_config(
 st.markdown(
     """
     <style>
+    /* Sidebar Tab / Pill Menu */
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 9px 12px;
+        margin-bottom: 6px;
+        font-weight: 600;
+        color: #0f172a;
+        transition: all 0.15s ease;
+    }
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label:hover {
+        border-color: #0f766e;
+    }
+    section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {
+        background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+        color: #ffffff;
+        border-color: #0f766e;
+        box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25);
+    }
+
+    /* Hero + Logo Mark */
     .rr-hero {
-        background: linear-gradient(135deg, #111827 0%, #1f2937 60%, #0f766e 100%);
-        color: #f9fafb;
-        padding: 22px 24px;
-        border-radius: 16px;
-        margin-bottom: 18px;
-        border: 1px solid rgba(255,255,255,0.08);
+        background: linear-gradient(125deg, #0b1320 0%, #13253a 55%, #0f5c56 100%);
+        color: #f8fafc;
+        padding: 20px 22px;
+        border-radius: 18px;
+        margin-bottom: 14px;
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        box-shadow: 0 12px 28px rgba(2, 6, 23, 0.18);
+    }
+    .rr-logo-wrap {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+    .rr-logo-mark {
+        width: 52px;
+        height: 52px;
+        border-radius: 15px;
+        background: linear-gradient(135deg, #f59e0b 0%, #10b981 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 900;
+        color: #0b1320;
+        font-size: 1.2rem;
+        letter-spacing: -0.03em;
+        box-shadow: 0 8px 18px rgba(16, 185, 129, 0.28);
+        flex-shrink: 0;
+    }
+    .rr-pill {
+        display: inline-block;
+        background: rgba(16, 185, 129, 0.16);
+        color: #6ee7b7;
+        border: 1px solid rgba(110, 231, 183, 0.35);
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        margin-bottom: 6px;
     }
     .rr-hero h1 {
-        margin: 0 0 6px 0;
-        font-size: 1.75rem;
-        font-weight: 700;
+        margin: 0 0 4px 0;
+        font-size: 1.65rem;
+        font-weight: 800;
         letter-spacing: -0.02em;
-        color: #f9fafb;
+        color: #f8fafc;
+        line-height: 1.15;
     }
     .rr-hero p {
         margin: 0;
-        color: #d1d5db;
-        font-size: 0.95rem;
+        color: #cbd5e1;
+        font-size: 0.92rem;
     }
+
+    /* Responsive 2x2 Mobile / 4-col Desktop KPI Grid */
+    .rr-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+    @media (min-width: 768px) {
+        .rr-kpi-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+    }
+    .rr-kpi {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-left: 4px solid #0f766e;
+        border-radius: 14px;
+        padding: 13px 15px;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+    }
+    .rr-kpi.amber { border-left-color: #d97706; }
+    .rr-kpi.emerald { border-left-color: #059669; }
+    .rr-kpi.slate { border-left-color: #334155; }
+    .rr-kpi-label {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+    }
+    .rr-kpi-val {
+        font-size: 1.6rem;
+        font-weight: 800;
+        color: #0f172a;
+        line-height: 1.15;
+        margin-top: 4px;
+    }
+
+    /* Top Pick Cards */
     .rr-card {
         background: #ffffff;
-        border: 1px solid #e5e7eb;
+        border: 1px solid #e2e8f0;
         border-radius: 14px;
         padding: 14px 16px;
-        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
         margin-bottom: 10px;
-    }
-    .rr-label {
-        font-size: 0.78rem;
-        color: #6b7280;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        margin-bottom: 4px;
-    }
-    .rr-value {
-        font-size: 1.55rem;
-        font-weight: 700;
-        color: #111827;
     }
     .rr-badge {
         display: inline-block;
         padding: 3px 10px;
         border-radius: 999px;
-        font-size: 0.75rem;
-        font-weight: 600;
+        font-size: 0.74rem;
+        font-weight: 700;
         background: #ecfdf5;
         color: #065f46;
         margin-bottom: 6px;
@@ -126,6 +210,22 @@ def get_ipo_status(open_date_str, close_date_str) -> str:
     if od.date() <= today <= cd.date():
         return "Open"
     return "Closed"
+
+
+def safe_num(val) -> float:
+    n = pd.to_numeric(val, errors="coerce")
+    return 0.0 if pd.isna(n) else float(n)
+
+
+def subscription_stars(sub_val) -> str:
+    sub = safe_num(sub_val)
+    if sub >= 20:
+        return "⭐⭐⭐"
+    if sub >= 5:
+        return "⭐⭐"
+    if sub >= 1.5:
+        return "⭐"
+    return "—"
 
 
 def calculate_ipo_verdict(revenue, pat, debt, gmp, upper_price, sub):
@@ -293,11 +393,6 @@ def get_live_ipo_data():
     return None
 
 
-def safe_num(val) -> float:
-    n = pd.to_numeric(val, errors="coerce")
-    return 0.0 if pd.isna(n) else float(n)
-
-
 # SESSION STATE INIT
 st.session_state.setdefault("language", "বাংলা")
 st.session_state.setdefault("live_ipo_data", None)
@@ -324,7 +419,19 @@ if "ipo_data" not in st.session_state:
 
 
 # SIDEBAR
-st.sidebar.title("🌸 Radha Rani Invest AI")
+st.sidebar.markdown(
+    """
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+        <div style="width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#f59e0b,#10b981);display:flex;align-items:center;justify-content:center;font-weight:900;color:#0b1320;">RR</div>
+        <div>
+            <div style="font-weight:800;font-size:1rem;line-height:1.1;">Radha Rani Invest AI</div>
+            <div style="font-size:0.74rem;color:#64748b;">NSE • SME Terminal</div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
 st.session_state.language = st.sidebar.selectbox(
     "Language / ভাষা",
     ["বাংলা", "English"],
@@ -332,7 +439,7 @@ st.session_state.language = st.sidebar.selectbox(
 )
 
 page = st.sidebar.radio(
-    tr("মেনু", "Menu"),
+    tr("মেনু ট্যাব", "Menu Tabs"),
     [
         tr("ড্যাশবোর্ড", "Dashboard"),
         "IPO Database",
@@ -394,7 +501,7 @@ if st.sidebar.button("🔄 Refresh Live IPO Data"):
 # ENRICHED DF
 df = normalize_df(st.session_state.ipo_data)
 if not df.empty:
-    scores, verdicts, statuses = [], [], []
+    scores, verdicts, statuses, stars = [], [], [], []
     for _, r in df.iterrows():
         sc, vd, _, _ = calculate_ipo_verdict(
             safe_num(r.get("Revenue (₹ Cr)")),
@@ -407,8 +514,10 @@ if not df.empty:
         scores.append(sc)
         verdicts.append(vd)
         statuses.append(get_ipo_status(r.get("Open Date"), r.get("Close Date")))
+        stars.append(subscription_stars(r.get("Subscription (x)")))
 
     df["Live Status"] = statuses
+    df["Stars"] = stars
     df["Score"] = scores
     df["AI Verdict"] = verdicts
 
@@ -418,12 +527,17 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
     st.markdown(
         f"""
         <div class="rr-hero">
-            <div class="rr-badge">NSE • SME • AI RESEARCH</div>
-            <h1>🌸 Radha Rani Invest AI</h1>
-            <p>{tr(
-                "Mainboard ও SME IPO যাচাই, তুলনা এবং Listing Gain বিশ্লেষণের ব্যক্তিগত ড্যাশবোর্ড",
-                "Executive workspace to track, score, and compare Mainboard & SME IPOs"
-            )}</p>
+            <div class="rr-logo-wrap">
+                <div class="rr-logo-mark">RR</div>
+                <div>
+                    <div class="rr-pill">NSE • SME • AI TERMINAL</div>
+                    <h1>Radha Rani Invest AI</h1>
+                    <p>{tr(
+                        "Mainboard ও SME IPO যাচাই, Subscription Star এবং Listing Gain ড্যাশবোর্ড",
+                        "Executive workspace for Mainboard & SME IPOs with Subscription Stars"
+                    )}</p>
+                </div>
+            </div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -434,45 +548,55 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
     up_cnt = int((df["Live Status"] == "Upcoming").sum()) if "Live Status" in df else 0
     apply_cnt = int((df["AI Verdict"] == "🟢 APPLY").sum()) if "AI Verdict" in df else 0
 
-    kpis = [
-        (tr("মোট IPO", "Total IPOs"), total_ipos),
-        ("Open Now", open_cnt),
-        ("Upcoming", up_cnt),
-        ("Apply Candidates", apply_cnt),
-    ]
-    cols = st.columns(4)
-    for col, (lbl, val) in zip(cols, kpis):
-        col.markdown(
-            f"""
-            <div class="rr-card">
-                <div class="rr-label">{lbl}</div>
-                <div class="rr-value">{val}</div>
+    st.markdown(
+        f"""
+        <div class="rr-kpi-grid">
+            <div class="rr-kpi slate">
+                <div class="rr-kpi-label">{tr("মোট IPO", "Total IPOs")}</div>
+                <div class="rr-kpi-val">{total_ipos}</div>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            <div class="rr-kpi emerald">
+                <div class="rr-kpi-label">Open Now</div>
+                <div class="rr-kpi-val">{open_cnt}</div>
+            </div>
+            <div class="rr-kpi amber">
+                <div class="rr-kpi-label">Upcoming</div>
+                <div class="rr-kpi-val">{up_cnt}</div>
+            </div>
+            <div class="rr-kpi">
+                <div class="rr-kpi-label">Apply Candidates</div>
+                <div class="rr-kpi-val">{apply_cnt}</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     if not df.empty and "Score" in df.columns:
-        st.write("")
-        top_df = df.sort_values("Score", ascending=False).head(3)
-        st.markdown(f"**{tr('শীর্ষ স্কোরিং IPO', 'Top Scored IPOs')}**")
+        top_df = df.sort_values(["Score", "Subscription (x)"], ascending=[False, False]).head(3)
+        st.markdown(f"**{tr('শীর্ষ স্কোরিং ও সাবস্ক্রাইবড IPO', 'Top Scored & Subscribed IPOs')}**")
         t_cols = st.columns(len(top_df))
         for col, (_, r) in zip(t_cols, top_df.iterrows()):
             col.markdown(
                 f"""
                 <div class="rr-card">
-                    <div class="rr-badge">{r.get('Segment', 'IPO')} • {r.get('Live Status', '')}</div>
-                    <div style="font-weight:700;font-size:1rem;color:#111827;">{r.get('IPO Name', '')}</div>
-                    <div style="font-size:0.88rem;color:#374151;margin-top:4px;">
-                        Score: <b>{r.get('Score', 0)}/100</b> · GMP: ₹{safe_num(r.get('GMP (₹)')):,.0f}
+                    <div class="rr-badge">{r.get('Segment', 'IPO')} • {r.get('Stars', '—')}</div>
+                    <div style="font-weight:700;font-size:1rem;color:#0f172a;">{r.get('IPO Name', '')}</div>
+                    <div style="font-size:0.86rem;color:#334155;margin-top:4px;">
+                        Score: <b>{r.get('Score', 0)}/100</b> · Sub: <b>{safe_num(r.get('Subscription (x)')):.1f}x</b> · GMP: ₹{safe_num(r.get('GMP (₹)')):,.0f}
                     </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
 
-    st.write("")
-    front_cols = [c for c in ["IPO Name", "Segment", "Live Status", "Score", "AI Verdict", "GMP (₹)", "Subscription (x)", "Price Band (₹)", "Lot Size", "Open Date", "Close Date"] if c in df.columns]
+    front_cols = [
+        c for c in [
+            "IPO Name", "Segment", "Live Status", "Subscription (x)",
+            "Stars", "Score", "AI Verdict", "GMP (₹)", "Price Band (₹)",
+            "Lot Size", "Open Date", "Close Date"
+        ] if c in df.columns
+    ]
     rest_cols = [c for c in df.columns if c not in front_cols]
     ordered_cols = front_cols + rest_cols
 
@@ -498,7 +622,6 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
 
 # 2. IPO DATABASE + PER-IPO REPORT LINK & UPLOAD
 elif page == "IPO Database":
-    st.title("🌸 Radha Rani Invest AI")
     st.subheader("IPO Database")
     segs = st.multiselect("Segment", ["Mainboard", "SME"], default=["Mainboard", "SME"])
     q = st.text_input(tr("কোম্পানি বা Symbol খুঁজুন", "Search company or symbol")).strip().lower()
@@ -551,7 +674,6 @@ elif page == "IPO Database":
 
 # 3. ADD NEW IPO
 elif page in ["নতুন IPO যোগ করুন", "Add IPO"]:
-    st.title("🌸 Radha Rani Invest AI")
     st.subheader(tr("নতুন IPO-র তথ্য যোগ করুন", "Add a new IPO"))
     with st.form("add_ipo_form"):
         name = st.text_input(tr("কোম্পানির নাম", "Company Name"))
@@ -602,7 +724,6 @@ elif page in ["নতুন IPO যোগ করুন", "Add IPO"]:
 
 # 4. AI ANALYSIS (Rule-Based + Gemini AI Analyst with 503 Auto-Retry)
 elif page == "AI Analysis":
-    st.title("🌸 Radha Rani Invest AI")
     st.subheader(tr("IPO Analysis ও Recommendation", "IPO Analysis & Recommendation"))
     if df.empty:
         st.warning(tr("প্রথমে একটি IPO যোগ করুন।", "Add an IPO first."))
@@ -621,7 +742,7 @@ elif page == "AI Analysis":
         key_fields = ["Price Band (₹)", "Lot Size", "Issue Size (₹ Cr)", "Revenue (₹ Cr)", "PAT (₹ Cr)", "Debt (₹ Cr)", "GMP (₹)", "Subscription (x)"]
         filled = sum(1 for f in key_fields if pd.notna(row.get(f)) and str(row.get(f)).strip() != "")
         completeness = int(filled / len(key_fields) * 100)
-        st.caption(f"📊 Data Completeness: **{completeness}%** ({filled}/{len(key_fields)} fields filled)")
+        st.caption(f"📊 Data Completeness: **{completeness}%** ({filled}/{len(key_fields)} fields filled) | Stars: **{row.get('Stars', '—')}**")
 
         m1, m2, m3 = st.columns(3)
         m1.metric("Revenue (₹ Cr)", f"{rev:,.2f}")
@@ -702,7 +823,6 @@ GMP (₹ - unofficial): {gmp}
 
 # 5. IMPORT / EXPORT
 elif page in ["তথ্য Import / Export", "Import / Export"]:
-    st.title("🌸 Radha Rani Invest AI")
     st.subheader(tr("CSV / Excel Import ও Export", "CSV / Excel Import & Export"))
     up = st.file_uploader(
         tr("CSV বা Excel ফাইল আপলোড করুন", "Upload CSV or Excel file"),
@@ -745,7 +865,6 @@ elif page in ["তথ্য Import / Export", "Import / Export"]:
 
 # 6. IMPORTANT NOTES
 else:
-    st.title("🌸 Radha Rani Invest AI")
     st.subheader(tr("গুরুত্বপূর্ণ সীমাবদ্ধতা ও নিরাপত্তা", "Important Limitations & Security"))
     st.markdown(tr(
         "- GMP অনানুষ্ঠানিক; exchange-confirmed ডেটা নয়।\n"
@@ -756,4 +875,4 @@ else:
         "- IPOs involve risk of capital loss; this app is not an investment adviser."
     ))
 
-st.sidebar.caption("Radha Rani Invest AI • v1.2")
+st.sidebar.caption("Radha Rani Invest AI • v1.3")
