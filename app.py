@@ -28,11 +28,31 @@ st.markdown(
     .stMarkdown, .stText, label, .stCaption {
         color: #e2e8f0;
     }
-    .stTabs [data-baseweb="tab"] {
+
+    /* Tabs (All IPOs / Mainboard / SME) & Radio Labels Visibility */
+    .stTabs [data-baseweb="tab"],
+    .stTabs [data-baseweb="tab"] p,
+    .stTabs [data-baseweb="tab"] span,
+    .stTabs [data-baseweb="tab"] div {
         color: #cbd5e1 !important;
+        font-weight: 600 !important;
     }
-    .stTabs [aria-selected="true"] {
+    .stTabs [aria-selected="true"],
+    .stTabs [aria-selected="true"] p,
+    .stTabs [aria-selected="true"] span,
+    .stTabs [aria-selected="true"] div {
         color: #ffffff !important;
+        font-weight: 800 !important;
+    }
+    .stTabs [data-baseweb="tab-highlight"] {
+        background-color: #38bdf8 !important;
+    }
+    [data-testid="stWidgetLabel"],
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stRadio"] label,
+    [data-testid="stRadio"] label p {
+        color: #e2e8f0 !important;
+        font-weight: 600 !important;
     }
 
     /* Sidebar Blue Theme & Tab Menu */
@@ -932,4 +952,4 @@ else:
         "- IPOs involve risk of capital loss; this app is not an investment adviser."
     ))
 
-st.sidebar.caption("Radha Rani Invest AI • v1.5")
+st.sidebar.caption("Radha Rani Invest AI • v1.6")
