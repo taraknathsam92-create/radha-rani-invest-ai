@@ -553,6 +553,8 @@ GMP (₹ - unofficial): {gmp}
                     st.markdown(resp.text)
 
                     st.markdown(resp.text)
+
+                    st.markdown(resp.text)
                 except Exception as e:
                     st.error(f"AI Error: {e}")
 
