@@ -3,11 +3,7 @@ import pandas as pd
 from datetime import date
 from io import BytesIO
 
-st.set_page_config(
-    page_title="Radha Rani Invest AI",
-    page_icon="🌸",
-    layout="wide"
-)
+st.set_page_config(page_title="Radha Rani Invest AI",page_icon="🌸",layout="wide")
 
 if "ipo_data" not in st.session_state:
     st.session_state.ipo_data = pd.DataFrame([
