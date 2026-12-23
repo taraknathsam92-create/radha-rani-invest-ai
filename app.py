@@ -17,6 +17,24 @@ st.set_page_config(
 st.markdown(
     """
     <style>
+    /* Main Dashboard Navy-Blue Theme */
+    [data-testid="stAppViewContainer"] {
+        background: linear-gradient(180deg, #071326 0%, #0b1d38 55%, #0f274a 100%) !important;
+        color: #e2e8f0 !important;
+    }
+    [data-testid="stHeader"] {
+        background: transparent !important;
+    }
+    .stMarkdown, .stText, label, .stCaption {
+        color: #e2e8f0;
+    }
+    .stTabs [data-baseweb="tab"] {
+        color: #cbd5e1 !important;
+    }
+    .stTabs [aria-selected="true"] {
+        color: #ffffff !important;
+    }
+
     /* Sidebar Blue Theme & Tab Menu */
     section[data-testid="stSidebar"] {
         background: linear-gradient(180deg, #0b1f3a 0%, #102a4c 60%, #163a66 100%) !important;
@@ -80,7 +98,7 @@ st.markdown(
         border-radius: 18px;
         margin-bottom: 14px;
         border: 1px solid rgba(148, 163, 184, 0.22);
-        box-shadow: 0 12px 28px rgba(2, 6, 23, 0.18);
+        box-shadow: 0 12px 28px rgba(2, 6, 23, 0.28);
     }
     .rr-logo-wrap {
         display: flex;
@@ -141,39 +159,43 @@ st.markdown(
         }
     }
     .rr-kpi {
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-left: 4px solid #0f766e;
+        background: rgba(15, 39, 74, 0.88) !important;
+        border: 1px solid rgba(96, 165, 250, 0.25) !important;
+        border-left: 4px solid #38bdf8 !important;
         border-radius: 14px;
         padding: 13px 15px;
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+        box-shadow: 0 6px 16px rgba(2, 6, 23, 0.25);
     }
-    .rr-kpi.amber { border-left-color: #d97706; }
-    .rr-kpi.emerald { border-left-color: #059669; }
-    .rr-kpi.slate { border-left-color: #334155; }
+    .rr-kpi.amber { border-left-color: #f59e0b !important; }
+    .rr-kpi.emerald { border-left-color: #10b981 !important; }
+    .rr-kpi.slate { border-left-color: #60a5fa !important; }
     .rr-kpi-label {
         font-size: 0.72rem;
         font-weight: 700;
-        color: #64748b;
+        color: #93c5fd !important;
         text-transform: uppercase;
         letter-spacing: 0.05em;
     }
     .rr-kpi-val {
         font-size: 1.6rem;
         font-weight: 800;
-        color: #0f172a;
+        color: #f8fafc !important;
         line-height: 1.15;
         margin-top: 4px;
     }
 
     /* Top Pick Cards */
     .rr-card {
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
+        background: rgba(15, 39, 74, 0.88) !important;
+        border: 1px solid rgba(96, 165, 250, 0.25) !important;
         border-radius: 14px;
         padding: 14px 16px;
-        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+        box-shadow: 0 6px 16px rgba(2, 6, 23, 0.22);
         margin-bottom: 10px;
+        color: #f8fafc !important;
+    }
+    .rr-card div {
+        color: #f8fafc !important;
     }
     .rr-badge {
         display: inline-block;
@@ -181,8 +203,9 @@ st.markdown(
         border-radius: 999px;
         font-size: 0.74rem;
         font-weight: 700;
-        background: #ecfdf5;
-        color: #065f46;
+        background: rgba(37, 99, 235, 0.28) !important;
+        color: #bfdbfe !important;
+        border: 1px solid rgba(147, 197, 253, 0.35);
         margin-bottom: 6px;
     }
     </style>
@@ -615,8 +638,8 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
                 f"""
                 <div class="rr-card">
                     <div class="rr-badge">{r.get('Segment', 'IPO')} • {r.get('Stars', '—')}</div>
-                    <div style="font-weight:700;font-size:1rem;color:#0f172a;">{r.get('IPO Name', '')}</div>
-                    <div style="font-size:0.86rem;color:#334155;margin-top:4px;">
+                    <div style="font-weight:700;font-size:1rem;color:#f8fafc;">{r.get('IPO Name', '')}</div>
+                    <div style="font-size:0.86rem;color:#cbd5e1;margin-top:4px;">
                         Score: <b>{r.get('Score', 0)}/100</b> · Sub: <b>{safe_num(r.get('Subscription (x)')):.1f}x</b> · GMP: ₹{safe_num(r.get('GMP (₹)')):,.0f}
                     </div>
                 </div>
@@ -909,4 +932,4 @@ else:
         "- IPOs involve risk of capital loss; this app is not an investment adviser."
     ))
 
-st.sidebar.caption("Radha Rani Invest AI • v1.4")
+st.sidebar.caption("Radha Rani Invest AI • v1.5")
