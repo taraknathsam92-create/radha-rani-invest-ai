@@ -546,11 +546,12 @@ Debt (₹ Cr): {debt}
 Subscription (x): {sub}
 GMP (₹ - unofficial): {gmp}
 """
-                    with st.spinner("AI analyzing..."):
-                        resp = client.models.generate_content(
-                            model="gemini-2.5-flash",
-                            contents=prompt
-                        )
+                                        with st.spinner("AI analyzing..."):
+                      resp = client.models.generate_content(
+                          model="gemini-3.5-flash-lite", contents=prompt
+                      )
+                    st.markdown(resp.text)
+
                     st.markdown(resp.text)
                 except Exception as e:
                     st.error(f"AI Error: {e}")
