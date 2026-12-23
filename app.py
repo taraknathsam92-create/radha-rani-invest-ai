@@ -1,4 +1,8 @@
 from datetime import date, datetime
+import io
+import json
+import re
+from urllib.parse import quote_plus
 import pandas as pd
 import requests
 import streamlit as st
@@ -26,6 +30,21 @@ COLUMNS = [
     "Updated At",
 ]
 
+RENAME_MAP = {
+    "Company Name": "IPO Name",
+    "companyName": "IPO Name",
+    "symbol": "Symbol",
+    "Type": "Segment",
+    "Issue Price": "Price Band (₹)",
+    "Price Band": "Price Band (₹)",
+    "Issue Size": "Issue Size (₹ Cr)",
+    "Subscription": "Subscription (x)",
+    "GMP": "GMP (₹)",
+    "Revenue": "Revenue (₹ Cr)",
+    "PAT": "PAT (₹ Cr)",
+    "Debt": "Debt (₹ Cr)",
+}
+
 
 def tr(bn, en):
   return bn if st.session_state.get("language", "বাংলা") == "বাংলা" else en
@@ -35,22 +54,15 @@ def normalize_df(df: pd.DataFrame) -> pd.DataFrame:
   out = df.copy()
   for col in COLUMNS:
     if col not in out.columns:
-      out[col] = ""
+      out[col] = None
   return out[COLUMNS]
 
 
 def parse_upper_price(price_band: str) -> float:
-  if not price_band:
+  if not price_band or pd.isna(price_band):
     return 0.0
-  parts = [
-      p.strip() for p in str(price_band).replace("₹", "").split("-") if p.strip()
-  ]
-  if not parts:
-    return 0.0
-  try:
-    return float(parts[-1])
-  except ValueError:
-    return 0.0
+  nums = re.findall(r"\d+(?:\.\d+)?", str(price_band).replace(",", ""))
+  return float(nums[-1]) if nums else 0.0
 
 
 def get_ipo_status(open_date_str: str, close_date_str: str) -> str:
@@ -67,6 +79,93 @@ def get_ipo_status(open_date_str: str, close_date_str: str) -> str:
     return "Closed"
   except Exception:
     return "Unknown"
+
+
+def make_ipo_report_links(
+    company_name: str, symbol: str = "", exchange: str = "NSE"
+):
+  query = quote_plus(
+      f"{company_name} {symbol} IPO RHP DRHP issue size lot size".strip()
+  )
+  search_url = f"https://www.google.com/search?q={query}"
+  nse_url = "https://www.nseindia.com/market-data/all-upcoming-issues-ipo"
+  bse_url = "https://www.bseindia.com/corporates/Forth_Issues.aspx"
+  primary_url = bse_url if str(exchange).upper() == "BSE" else nse_url
+  return primary_url, search_url
+
+
+def extract_fields_from_text(text: str) -> dict:
+  extracted = {}
+  cleaned = re.sub(r"[,\s]+", " ", text)
+
+  m_lot = re.search(
+      r"(?:lot\s*size|market\s*lot)[^\d]{0,20}(\d{1,6})", cleaned, re.I
+  )
+  if m_lot:
+    extracted["Lot Size"] = int(m_lot.group(1))
+
+  m_issue = re.search(
+      r"(?:issue\s*size|total\s*issue)[^\d]{0,25}(\d+(?:\.\d+)?)\s*(?:cr|crore)",
+      cleaned,
+      re.I,
+  )
+  if m_issue:
+    extracted["Issue Size (₹ Cr)"] = float(m_issue.group(1))
+
+  m_pb = re.search(
+      r"(?:price\s*band|issue\s*price)[^\d]{0,20}(\d+(?:\.\d+)?\s*(?:-|to)\s*\d+(?:\.\d+)?)",
+      cleaned,
+      re.I,
+  )
+  if m_pb:
+    extracted["Price Band (₹)"] = m_pb.group(1)
+
+  for label, col in [
+      (r"(?:revenue|total\s*income)", "Revenue (₹ Cr)"),
+      (r"(?:pat|profit\s*after\s*tax)", "PAT (₹ Cr)"),
+      (r"(?:total\s*debt|borrowings|debt)", "Debt (₹ Cr)"),
+  ]:
+    m = re.search(rf"{label}[^\d-]{{0,25}}(-?\d+(?:\.\d+)?)", cleaned, re.I)
+    if m:
+      extracted[col] = float(m.group(1))
+
+  return extracted
+
+
+def parse_uploaded_report(uploaded_file) -> pd.DataFrame:
+  name = uploaded_file.name.lower()
+  raw_bytes = uploaded_file.getvalue()
+
+  if name.endswith(".csv"):
+    return pd.read_csv(io.BytesIO(raw_bytes))
+  if name.endswith((".xlsx", ".xls")):
+    return pd.read_excel(io.BytesIO(raw_bytes))
+  if name.endswith(".json"):
+    data = json.loads(raw_bytes.decode("utf-8", errors="ignore"))
+    if isinstance(data, list):
+      return pd.DataFrame(data)
+    if isinstance(data, dict):
+      for k in ("data", "records", "ipos"):
+        if isinstance(data.get(k), list):
+          return pd.DataFrame(data[k])
+    return pd.DataFrame([data])
+  if name.endswith(".pdf"):
+    try:
+      from pypdf import PdfReader
+
+      reader = PdfReader(io.BytesIO(raw_bytes))
+      text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    except Exception:
+      text = raw_bytes.decode("latin-1", errors="ignore")
+    fields = extract_fields_from_text(text)
+    fields["IPO Name"] = uploaded_file.name.rsplit(".", 1)[0]
+    return pd.DataFrame([fields])
+
+  text = raw_bytes.decode("utf-8", errors="ignore")
+  text = re.sub(r"<[^>]+>", " ", text)
+  fields = extract_fields_from_text(text)
+  fields["IPO Name"] = uploaded_file.name.rsplit(".", 1)[0]
+  return pd.DataFrame([fields])
 
 
 def calculate_ipo_verdict(revenue, pat, debt, gmp, upper_price, sub):
@@ -258,14 +357,14 @@ if st.sidebar.button("🔄 Refresh Live IPO Data"):
           "Open Date": ipo.get("issueStartDate", ""),
           "Close Date": ipo.get("issueEndDate", ""),
           "Price Band (₹)": ipo.get("issuePrice", ""),
-          "Lot Size": 0,
-          "Issue Size (₹ Cr)": 0.0,
-          "Revenue (₹ Cr)": 0.0,
-          "PAT (₹ Cr)": 0.0,
-          "Debt (₹ Cr)": 0.0,
-          "GMP (₹)": 0.0,
-          "Subscription (x)": (
-              pd.to_numeric(ipo.get("noOfTime"), errors="coerce") or 0.0
+          "Lot Size": None,
+          "Issue Size (₹ Cr)": None,
+          "Revenue (₹ Cr)": None,
+          "PAT (₹ Cr)": None,
+          "Debt (₹ Cr)": None,
+          "GMP (₹)": None,
+          "Subscription (x)": pd.to_numeric(
+              ipo.get("noOfTime"), errors="coerce"
           ),
           "Status": "NSE Live",
           "Updated At": now_str,
@@ -297,12 +396,20 @@ if not df.empty:
   timeline_statuses = []
   for _, r in df.iterrows():
     up = parse_upper_price(r.get("Price Band (₹)", ""))
-    rev = pd.to_numeric(r.get("Revenue (₹ Cr)"), errors="coerce") or 0.0
-    pat = pd.to_numeric(r.get("PAT (₹ Cr)"), errors="coerce") or 0.0
-    dbt = pd.to_numeric(r.get("Debt (₹ Cr)"), errors="coerce") or 0.0
-    gmp = pd.to_numeric(r.get("GMP (₹)"), errors="coerce") or 0.0
-    sub = pd.to_numeric(r.get("Subscription (x)"), errors="coerce") or 0.0
-    sc, vd, _, _ = calculate_ipo_verdict(rev, pat, dbt, gmp, up, sub)
+    rev = pd.to_numeric(r.get("Revenue (₹ Cr)"), errors="coerce")
+    pat = pd.to_numeric(r.get("PAT (₹ Cr)"), errors="coerce")
+    dbt = pd.to_numeric(r.get("Debt (₹ Cr)"), errors="coerce")
+    gmp = pd.to_numeric(r.get("GMP (₹)"), errors="coerce")
+    sub = pd.to_numeric(r.get("Subscription (x)"), errors="coerce")
+
+    sc, vd, _, _ = calculate_ipo_verdict(
+        0.0 if pd.isna(rev) else float(rev),
+        0.0 if pd.isna(pat) else float(pat),
+        0.0 if pd.isna(dbt) else float(dbt),
+        0.0 if pd.isna(gmp) else float(gmp),
+        up,
+        0.0 if pd.isna(sub) else float(sub),
+    )
     scores.append(sc)
     verdicts.append(vd)
     timeline_statuses.append(
@@ -402,6 +509,83 @@ elif page == "IPO Database":
     ]
   st.dataframe(view, use_container_width=True, hide_index=True)
 
+  # Per-IPO Report Link & Upload
+  st.divider()
+  st.subheader(
+      tr(
+          "IPO অনুযায়ী Report Download Link ও Upload",
+          "Per-IPO Report Link & Upload",
+      )
+  )
+  if not df.empty:
+    selected_ipo = st.selectbox(
+        tr("IPO বেছে নিন", "Select IPO"),
+        df["IPO Name"].tolist(),
+        key="per_ipo_select",
+    )
+    cur_row = df[df["IPO Name"] == selected_ipo].iloc[-1]
+    exch_link, search_link = make_ipo_report_links(
+        selected_ipo,
+        str(cur_row.get("Symbol", "") or ""),
+        str(cur_row.get("Exchange", "NSE") or "NSE"),
+    )
+
+    l1, l2 = st.columns(2)
+    l1.link_button("🌐 Exchange IPO Page", exch_link)
+    l2.link_button("📄 RHP / Report Search", search_link)
+
+    rep_file = st.file_uploader(
+        tr(
+            "এই IPO-র Report Upload করুন (CSV, XLSX, XLS, JSON, PDF, TXT, HTML)",
+            "Upload report (CSV, XLSX, XLS, JSON, PDF, TXT, HTML)",
+        ),
+        type=["csv", "xlsx", "xls", "json", "pdf", "txt", "html"],
+        key="per_ipo_uploader",
+    )
+
+    if rep_file is not None:
+      try:
+        parsed_df = parse_uploaded_report(rep_file)
+        st.dataframe(parsed_df, use_container_width=True, hide_index=True)
+
+        if st.button(
+            tr("এই তথ্য IPO Row-তে বসান", "Apply Extracted Data to IPO"),
+            key="apply_per_ipo",
+        ):
+          top = parsed_df.iloc[0].to_dict()
+          mapped = {RENAME_MAP.get(k, k): v for k, v in top.items()}
+
+          base = normalize_df(st.session_state.ipo_data)
+          mask = base["IPO Name"].astype(str) == selected_ipo
+          for col in [
+              "Price Band (₹)",
+              "Lot Size",
+              "Issue Size (₹ Cr)",
+              "Revenue (₹ Cr)",
+              "PAT (₹ Cr)",
+              "Debt (₹ Cr)",
+              "GMP (₹)",
+              "Subscription (x)",
+          ]:
+            if (
+                col in mapped
+                and pd.notna(mapped[col])
+                and str(mapped[col]).strip() != ""
+            ):
+              base.loc[mask, col] = mapped[col]
+          base.loc[mask, "Updated At"] = datetime.now().strftime(
+              "%Y-%m-%d %H:%M"
+          )
+          st.session_state.ipo_data = normalize_df(base)
+          st.success(
+              tr(
+                  "ডেটা আপডেট হয়েছে! AI Analysis ও Dashboard দেখুন।",
+                  "Row updated! Check AI Analysis & Dashboard.",
+              )
+          )
+      except Exception as e:
+        st.error(f"Could not parse report: {e}")
+
 
 # ADD NEW IPO
 elif page in ["নতুন IPO যোগ করুন", "Add IPO"]:
@@ -467,86 +651,4 @@ elif page == "AI Analysis":
     st.warning(tr("প্রথমে IPO যোগ করুন।", "Add an IPO first."))
   else:
     chosen = st.selectbox("Select IPO", df["IPO Name"].tolist())
-    row = df[df["IPO Name"] == chosen].iloc[-1]
-
-    revenue = pd.to_numeric(row["Revenue (₹ Cr)"], errors="coerce") or 0.0
-    pat = pd.to_numeric(row["PAT (₹ Cr)"], errors="coerce") or 0.0
-    debt = pd.to_numeric(row["Debt (₹ Cr)"], errors="coerce") or 0.0
-    gmp = pd.to_numeric(row["GMP (₹)"], errors="coerce") or 0.0
-    sub = pd.to_numeric(row["Subscription (x)"], errors="coerce") or 0.0
-    lot_size = int(pd.to_numeric(row["Lot Size"], errors="coerce") or 0)
-    upper_price = parse_upper_price(row.get("Price Band (₹)", ""))
-
-    a, b, c = st.columns(3)
-    a.metric("Revenue (₹ Cr)", f"{revenue:,.2f}")
-    b.metric("PAT (₹ Cr)", f"{pat:,.2f}")
-    c.metric("Debt (₹ Cr)", f"{debt:,.2f}")
-
-    score, verdict, gmp_pct, reasons = calculate_ipo_verdict(
-        revenue=revenue,
-        pat=pat,
-        debt=debt,
-        gmp=gmp,
-        upper_price=upper_price,
-        sub=sub,
-    )
-
-    st.markdown(f"### {verdict} — Score: {score}/100")
-    est_profit = gmp * lot_size
-    st.write(
-        f"**Estimated GMP % (unofficial):** {gmp_pct:.1f}% | **Est. Profit /"
-        f" Lot:** ₹{est_profit:,.0f}"
-    )
-
-    for r in reasons:
-      st.write("•", r)
-
-    st.warning(
-        tr(
-            "এটি rule-based প্রাথমিক হিসাব; SEBI-registered বিনিয়োগ পরামর্শ নয়।",
-            "Rule-based preliminary calculation only; not SEBI-registered"
-            " investment advice.",
-        )
-    )
-
-
-# IMPORT / EXPORT
-elif page in ["তথ্য Import / Export", "Import / Export"]:
-  st.subheader("CSV Import / Export")
-  uploaded = st.file_uploader("Upload IPO CSV", type=["csv"])
-  if uploaded is not None:
-    try:
-      incoming = pd.read_csv(uploaded)
-      if {"IPO Name", "Segment"}.issubset(incoming.columns):
-        incoming["Updated At"] = datetime.now().strftime("%Y-%m-%d %H:%M")
-        st.session_state.ipo_data = normalize_df(
-            pd.concat([st.session_state.ipo_data, incoming], ignore_index=True)
-        )
-        st.success(tr("CSV তথ্য যোগ হয়েছে।", "CSV data imported."))
-      else:
-        st.error("CSV must include at least: IPO Name, Segment")
-    except Exception as e:
-      st.error(f"Could not read CSV: {e}")
-
-  out = normalize_df(st.session_state.ipo_data).to_csv(index=False).encode("utf-8-sig")
-  st.download_button(
-      "Download IPO Database CSV", out, "ipo_database.csv", "text/csv"
-  )
-
-
-# IMPORTANT NOTES
-else:
-  st.subheader(
-      tr("গুরুত্বপূর্ণ সীমাবদ্ধতা ও নিরাপত্তা", "Important limitations and security")
-  )
-  st.markdown(
-      tr(
-          "- GMP অনানুষ্ঠানিক; exchange-confirmed data নয়।\n- প্রতিটি সংখ্যার উৎস ও সময়"
-          " রাখুন।\n- IPO-তে ঝুঁকি আছে; এটি বিনিয়োগ পরামর্শদাতা নয়।",
-          "- GMP is unofficial, not exchange-confirmed.\n- Track source &"
-          " timestamp for every figure.\n- IPOs carry capital risk; not"
-          " investment advice.",
-      )
-  )
-
-st.sidebar.caption("Radha Rani Invest AI • Prototype v0.4")
+    row = df[df["IPO Name"] == cho
