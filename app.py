@@ -504,6 +504,11 @@ elif page == "AI Analysis":
         lot = int(safe_num(row.get("Lot Size")))
         up_price = parse_upper_price(row.get("Price Band (₹)"))
 
+        key_fields = ["Price Band (₹)", "Lot Size", "Issue Size (₹ Cr)", "Revenue (₹ Cr)", "PAT (₹ Cr)", "Debt (₹ Cr)", "GMP (₹)", "Subscription (x)"]
+        filled = sum(1 for f in key_fields if pd.notna(row.get(f)) and str(row.get(f)).strip() != "")
+        completeness = int(filled / len(key_fields) * 100)
+        st.caption(f"📊 Data Completeness: **{completeness}%** ({filled}/{len(key_fields)} fields filled)")
+
         m1, m2, m3 = st.columns(3)
         m1.metric("Revenue (₹ Cr)", f"{rev:,.2f}")
         m2.metric("PAT (₹ Cr)", f"{pat:,.2f}")
@@ -546,14 +551,11 @@ Debt (₹ Cr): {debt}
 Subscription (x): {sub}
 GMP (₹ - unofficial): {gmp}
 """
-                                        with st.spinner("AI analyzing..."):
-                      resp = client.models.generate_content(
-                          model="gemini-3.5-flash-lite", contents=prompt
-                      )
-                    st.markdown(resp.text)
-
-                    st.markdown(resp.text)
-
+                    with st.spinner("AI analyzing..."):
+                        resp = client.models.generate_content(
+                            model="gemini-3.5-flash-lite",
+                            contents=prompt
+                        )
                     st.markdown(resp.text)
                 except Exception as e:
                     st.error(f"AI Error: {e}")
@@ -618,4 +620,4 @@ else:
         "- IPOs involve risk of capital loss; this app is not an investment adviser."
     ))
 
-st.sidebar.caption("Radha Rani Invest AI • v1.0")
+st.sidebar.caption("Radha Rani Invest AI • v1.1")
