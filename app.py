@@ -96,7 +96,44 @@ if st.sidebar.button("🔄 Refresh Live IPO Data"):
 
     if live_data:
         st.session_state.live_ipo_data = live_data
-        st.sidebar.success("Data fetched successfully!")
+
+        added = 0
+        updated = 0
+
+        for ipo in live_data:
+
+            symbol = ipo.get("symbol")
+
+            if not symbol:
+                continue
+
+            existing = (
+                st.session_state.ipo_data["Symbol"].astype(str).str.upper()
+                == str(symbol).upper()
+            ).any() if "Symbol" in st.session_state.ipo_data.columns else False
+
+            if existing:
+                continue
+
+            new_row = {
+                "IPO Name": ipo.get("companyName", ""),
+                "Symbol": symbol,
+                "Type": ipo.get("segment", ""),
+                "Open Date": ipo.get("issueStartDate", ""),
+                "Close Date": ipo.get("issueEndDate", ""),
+                "Price Band": ipo.get("issuePrice", ""),
+                "Subscription": ipo.get("noOfTime", "")
+            }
+
+            st.session_state.ipo_data = pd.concat(
+                [st.session_state.ipo_data, pd.DataFrame([new_row])],
+                ignore_index=True
+            )
+
+            added += 1
+
+        st.sidebar.success(f"Live data fetched! {added} new IPO added.")
+
     else:
         st.sidebar.error("Live data পাওয়া যায়নি।")
 
