@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import hashlib
 import io
 import json
@@ -374,6 +374,31 @@ def get_ipo_status(open_date_str, close_date_str, fallback_status="") -> str:
     return "Closed"
 
 
+def is_within_30_days(open_date_str, close_date_str, status: str) -> bool:
+    """Keep Open IPOs, Upcoming within next/last 30 days, and Closed within last 30 days."""
+    today = date.today()
+    past_limit = today - timedelta(days=30)
+    future_limit = today + timedelta(days=30)
+
+    if status == "Open":
+        return True
+
+    od = pd.to_datetime(open_date_str, errors="coerce")
+    cd = pd.to_datetime(close_date_str, errors="coerce")
+
+    if status == "Closed":
+        if pd.isna(cd):
+            return False
+        return past_limit <= cd.date() <= today
+
+    if status == "Upcoming":
+        if pd.isna(od):
+            return True  # Date not announced yet, keep in upcoming
+        return past_limit <= od.date() <= future_limit
+
+    return False
+
+
 def subscription_stars(sub_val) -> str:
     sub = safe_num(sub_val)
     if sub >= 20:
@@ -538,10 +563,10 @@ def fetch_all_sources_data(sheet_csv_url: str = ""):
         pass
     source_stats["NSE"] = nse_count
 
-    # 2. InvestorGain (Live GMP, Price, Open/Close, Status)
+    # 2. InvestorGain (Updated Live GMP URL)
     ig_count = 0
     try:
-        ig_url = "https://www.investorgain.com/report/live-ipo-gmp/331/ipo/"
+        ig_url = "https://www.investorgain.com/report/ipo-gmp-live/331/"
         r = requests.get(ig_url, headers=base_headers, timeout=15)
         if r.status_code == 200:
             tables = pd.read_html(io.StringIO(r.text))
@@ -553,7 +578,10 @@ def fetch_all_sources_data(sheet_csv_url: str = ""):
                     if not raw_name or raw_name.lower() == "nan":
                         continue
                     seg = "SME" if "sme" in raw_name.lower() else "Mainboard"
-                    status_guess = "Open" if "open" in raw_name.lower() else ("Closed" if "close" in raw_name.lower() or "listed" in raw_name.lower() else "Upcoming")
+                    status_guess = (
+                        "Open" if "open" in raw_name.lower()
+                        else ("Closed" if ("close" in raw_name.lower() or "listed" in raw_name.lower() or "lt" in raw_name.lower()) else "Upcoming")
+                    )
                     gmp_val = None
                     price_val = ""
                     open_dt = ""
@@ -770,6 +798,7 @@ sheet_url = st.sidebar.text_input("Google Sheet CSV Link (Optional)", value=st.s
 st.session_state["gs_url"] = sheet_url
 
 if st.sidebar.button("🔄 Refresh ALL Sources (Live)"):
+    st.cache_data.clear()
     with st.spinner("Fetching NSE + InvestorGain + IPOWatch + Chittorgarh + RSS..."):
         records, stats = fetch_all_sources_data(sheet_url)
     if records:
@@ -783,7 +812,7 @@ if st.sidebar.button("🔄 Refresh ALL Sources (Live)"):
 
 df = normalize_df(st.session_state.ipo_data)
 if not df.empty:
-    scores, verdicts, statuses, stars, gains = [], [], [], [], []
+    scores, verdicts, statuses, stars, gains, keep_flags = [], [], [], [], [], []
     for _, r in df.iterrows():
         up = parse_upper_price(r.get("Price Band (₹)"))
         lp = safe_num(r.get("Listing Price (₹)"))
@@ -792,16 +821,20 @@ if not df.empty:
             safe_num(r.get("Debt (₹ Cr)")), safe_num(r.get("GMP (₹)")),
             up, safe_num(r.get("Subscription (x)"))
         )
+        live_st = get_ipo_status(r.get("Open Date"), r.get("Close Date"), r.get("Status"))
         scores.append(sc)
         verdicts.append(vd)
-        statuses.append(get_ipo_status(r.get("Open Date"), r.get("Close Date"), r.get("Status")))
+        statuses.append(live_st)
         stars.append(subscription_stars(r.get("Subscription (x)")))
         gains.append(round(((lp - up) / up) * 100, 1) if up > 0 and lp > 0 else None)
+        keep_flags.append(is_within_30_days(r.get("Open Date"), r.get("Close Date"), live_st))
     df["Live Status"] = statuses
     df["Stars"] = stars
     df["Score"] = scores
     df["AI Verdict"] = verdicts
     df["Listing Gain %"] = gains
+    # Keep ONLY Open + last/next 30 days Upcoming + last 30 days Closed
+    df = df[keep_flags].reset_index(drop=True)
 
 if page in ["ড্যাশবোর্ড", "Dashboard"]:
     st.markdown(
@@ -810,9 +843,9 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
             <div class="rr-logo-wrap">
                 <div class="rr-logo-mark">RR</div>
                 <div>
-                    <div class="rr-pill">MULTI-SOURCE • GMP • AI TERMINAL</div>
+                    <div class="rr-pill">30-DAY WINDOW • GMP • AI TERMINAL</div>
                     <h1>Radha Rani Invest AI</h1>
-                    <p>{tr("NSE, InvestorGain, IPOWatch, Chittorgarh ও RSS থেকে Open, Upcoming ও Closed IPO ট্র্যাকার", "Open, Upcoming & Closed IPOs from NSE, InvestorGain, IPOWatch, Chittorgarh & RSS")}</p>
+                    <p>{tr("Open, গত/আগামী ৩০ দিনের Upcoming ও গত ৩০ দিনের Closed IPO ট্র্যাকার", "Open, 30-day Upcoming & last 30-day Closed IPO tracker")}</p>
                 </div>
             </div>
         </div>
@@ -826,15 +859,15 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
     st.markdown(
         f"""
         <div class="rr-kpi-grid">
-            <div class="rr-kpi slate"><div class="rr-kpi-label">{tr("মোট IPO", "Total IPOs")}</div><div class="rr-kpi-val">{total_ipos}</div></div>
+            <div class="rr-kpi slate"><div class="rr-kpi-label">{tr("মোট IPO (৩০ দিন)", "Total IPOs (30d)")}</div><div class="rr-kpi-val">{total_ipos}</div></div>
             <div class="rr-kpi emerald"><div class="rr-kpi-label">Open Now</div><div class="rr-kpi-val">{open_cnt}</div></div>
-            <div class="rr-kpi amber"><div class="rr-kpi-label">Upcoming</div><div class="rr-kpi-val">{up_cnt}</div></div>
-            <div class="rr-kpi"><div class="rr-kpi-label">Closed (Listed)</div><div class="rr-kpi-val">{closed_cnt}</div></div>
+            <div class="rr-kpi amber"><div class="rr-kpi-label">Upcoming (30d)</div><div class="rr-kpi-val">{up_cnt}</div></div>
+            <div class="rr-kpi"><div class="rr-kpi-label">Closed (30d)</div><div class="rr-kpi-val">{closed_cnt}</div></div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    front_cols = [c for c in ["IPO Name", "Segment", "Live Status", "Price Band (₹)", "GMP (₹)", "Listing Price (₹)", "Listing Gain %", "Subscription (x)", "Stars", "Score", "AI Verdict", "Source"] if c in df.columns]
+    front_cols = [c for c in ["IPO Name", "Segment", "Live Status", "Open Date", "Close Date", "Price Band (₹)", "GMP (₹)", "Listing Price (₹)", "Listing Gain %", "Subscription (x)", "Stars", "Score", "AI Verdict", "Source"] if c in df.columns]
     rest_cols = [c for c in df.columns if c not in front_cols]
     tabs = st.tabs(["All IPOs", "Mainboard", "SME"])
     for idx, tab_name in enumerate(["All", "Mainboard", "SME"]):
@@ -846,7 +879,7 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
             st.dataframe(sub_df[front_cols + rest_cols], use_container_width=True, hide_index=True)
 
 elif page == "IPO Database":
-    st.subheader("IPO Database")
+    st.subheader("IPO Database (30-Day Window)")
     st.dataframe(df, use_container_width=True, hide_index=True)
     if not df.empty:
         sel = st.selectbox("Select IPO for Listing Price / Links", df["IPO Name"].tolist())
@@ -937,14 +970,15 @@ elif page in ["তথ্য Import / Export", "Import / Export"]:
         st.session_state.ipo_data = merged
         save_cached_ipos(merged)
         st.success(f"Merged! +{added} new, {updated} updated.")
-    st.download_button("Download CSV", normalize_df(st.session_state.ipo_data).to_csv(index=False).encode("utf-8-sig"), "ipo_database.csv", "text/csv")
+    st.download_button("Download CSV", df.to_csv(index=False).encode("utf-8-sig"), "ipo_database_30d.csv", "text/csv")
 
 else:
     st.subheader("Important Notes")
     st.markdown(
+        "- **30-Day Window:** Automatically filters to show only Open IPOs, Upcoming IPOs (within 30 days), and Closed IPOs (last 30 days).\n"
         "- **Sources:** NSE India (Open/Upcoming/Closed), InvestorGain (GMP), IPO Watch (GMP backup), Chittorgarh (Mainboard/SME backup), Moneycontrol/ET RSS Feeds, and optional Google Sheet CSV.\n"
         "- Local cache saved in `ipo_cache.json` so data stays visible even if a live source is temporarily blocked.\n"
         "- Preliminary research only; not SEBI-registered investment advice."
     )
 
-st.sidebar.caption("Radha Rani Invest AI • v3.1")
+st.sidebar.caption("Radha Rani Invest AI • v3.3")
