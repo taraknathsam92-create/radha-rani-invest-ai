@@ -934,15 +934,35 @@ elif page == "AI Analysis":
     if df.empty:
         st.info("Add or refresh IPO data first.")
     else:
-        st_filter = st.radio(
-            tr("স্ট্যাটাস ফিল্টার", "Status Filter"),
-            ["All", "Open", "Upcoming", "Closed"],
-            horizontal=True,
-            key="ai_analysis_status_filter",
-        )
-        filtered_df = df if st_filter == "All" else df[df["Live Status"] == st_filter]
+        c_seg, c_st = st.columns(2)
+        with c_seg:
+            seg_filter = st.radio(
+                tr("সেগমেন্ট ফিল্টার", "Segment Filter"),
+                ["All", "Mainboard", "SME"],
+                horizontal=True,
+                key="ai_analysis_seg_filter",
+            )
+        with c_st:
+            st_filter = st.radio(
+                tr("স্ট্যাটাস ফিল্টার", "Status Filter"),
+                ["All", "Open", "Upcoming", "Closed"],
+                horizontal=True,
+                key="ai_analysis_status_filter",
+            )
+
+        filtered_df = df.copy()
+        if seg_filter != "All" and "Segment" in filtered_df.columns:
+            filtered_df = filtered_df[filtered_df["Segment"] == seg_filter]
+        if st_filter != "All" and "Live Status" in filtered_df.columns:
+            filtered_df = filtered_df[filtered_df["Live Status"] == st_filter]
+
         if filtered_df.empty:
-            st.warning(tr(f"'{st_filter}' ক্যাটাগরিতে কোনো IPO পাওয়া যায়নি।", f"No IPOs found for '{st_filter}'."))
+            st.warning(
+                tr(
+                    f"'{seg_filter}' / '{st_filter}' ক্যাটাগরিতে কোনো IPO পাওয়া যায়নি।",
+                    f"No IPOs found for '{seg_filter}' / '{st_filter}'.",
+                )
+            )
         else:
             chosen = st.selectbox("Select IPO", filtered_df["IPO Name"].tolist())
             row = filtered_df[filtered_df["IPO Name"] == chosen].iloc[-1]
@@ -951,7 +971,7 @@ elif page == "AI Analysis":
                 safe_num(row.get("Debt (₹ Cr)")), safe_num(row.get("GMP (₹)")),
                 parse_upper_price(row.get("Price Band (₹)")), safe_num(row.get("Subscription (x)"))
             )
-            st.caption(f"Status: {row.get('Live Status', 'Unknown')} | Segment: {row.get('Segment', '—')}")
+            st.caption(f"Segment: {row.get('Segment', '—')} | Status: {row.get('Live Status', 'Unknown')}")
             st.markdown(f"### {vd} — Score: {sc}/100 | Stars: {row.get('Stars', '—')}")
             for x in reasons:
                 st.write("•", x)
@@ -998,4 +1018,4 @@ else:
         "- Preliminary research only; not SEBI-registered investment advice."
     )
 
-st.sidebar.caption("Radha Rani Invest AI • v3.4")
+st.sidebar.caption("Radha Rani Invest AI • v3.5")
