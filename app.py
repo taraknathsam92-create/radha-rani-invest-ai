@@ -18,6 +18,7 @@ st.set_page_config(
 )
 
 USERS_FILE = "users.json"
+CACHE_FILE = "ipo_cache.json"
 
 st.markdown(
     """
@@ -158,15 +159,6 @@ st.markdown(
     .rr-kpi.slate { border-left-color: #60a5fa !important; }
     .rr-kpi-label { font-size: 0.72rem; font-weight: 700; color: #93c5fd !important; text-transform: uppercase; }
     .rr-kpi-val { font-size: 1.6rem; font-weight: 800; color: #f8fafc !important; margin-top: 4px; }
-    .rr-card {
-        background: rgba(15, 39, 74, 0.88) !important; border: 1px solid rgba(96, 165, 250, 0.25) !important;
-        border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; color: #f8fafc !important;
-    }
-    .rr-card div { color: #f8fafc !important; }
-    .rr-badge {
-        display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
-        background: rgba(37, 99, 235, 0.28) !important; color: #bfdbfe !important; margin-bottom: 6px;
-    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -178,7 +170,7 @@ COLUMNS = [
     "Listing Price (₹)", "Listing Gain %",
     "Lot Size", "Issue Size (₹ Cr)", "Revenue (₹ Cr)",
     "PAT (₹ Cr)", "Debt (₹ Cr)", "GMP (₹)",
-    "Subscription (x)", "Status", "Updated At"
+    "Subscription (x)", "Status", "Source", "Updated At"
 ]
 
 RENAME_MAP = {
@@ -316,9 +308,36 @@ def normalize_df(df: pd.DataFrame) -> pd.DataFrame:
     return out[COLUMNS]
 
 
+def load_cached_ipos() -> pd.DataFrame:
+    if os.path.exists(CACHE_FILE):
+        try:
+            with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list) and data:
+                return normalize_df(pd.DataFrame(data))
+        except Exception:
+            pass
+    return normalize_df(pd.DataFrame(columns=COLUMNS))
+
+
+def save_cached_ipos(df_in: pd.DataFrame) -> None:
+    try:
+        with open(CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(normalize_df(df_in).to_dict(orient="records"), f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
 def safe_num(val) -> float:
     n = pd.to_numeric(val, errors="coerce")
     return 0.0 if pd.isna(n) else float(n)
+
+
+def extract_first_number(val) -> float:
+    if val is None or pd.isna(val):
+        return 0.0
+    m = re.search(r"-?\d+(?:\.\d+)?", str(val).replace(",", ""))
+    return float(m.group(0)) if m else 0.0
 
 
 def parse_upper_price(price_band) -> float:
@@ -328,11 +347,25 @@ def parse_upper_price(price_band) -> float:
     return float(nums[-1]) if nums else 0.0
 
 
-def get_ipo_status(open_date_str, close_date_str) -> str:
+def clean_name_key(name: str) -> str:
+    s = str(name or "").lower()
+    s = re.sub(r"\b(ipo|ltd|limited|nse|bse|sme|mainboard|open|upcoming|closed)\b", "", s)
+    s = re.sub(r"[^a-z0-9]", "", s)
+    return s
+
+
+def get_ipo_status(open_date_str, close_date_str, fallback_status="") -> str:
     today = date.today()
     od = pd.to_datetime(open_date_str, errors="coerce")
     cd = pd.to_datetime(close_date_str, errors="coerce")
     if pd.isna(od) or pd.isna(cd):
+        fb = str(fallback_status).lower()
+        if "upcoming" in fb:
+            return "Upcoming"
+        if "closed" in fb or "past" in fb or "listed" in fb:
+            return "Closed"
+        if "open" in fb:
+            return "Open"
         return "Unknown"
     if today < od.date():
         return "Upcoming"
@@ -416,69 +449,293 @@ def make_ipo_report_links(company_name: str, symbol: str = "", exchange: str = "
     return (bse_url if str(exchange).upper() == "BSE" else nse_url), search_url
 
 
-def extract_fields_from_text(text: str) -> dict:
-    extracted = {}
-    cleaned = re.sub(r"[,\s]+", " ", text)
-    m_lot = re.search(r"(?:lot\s*size|market\s*lot)[^\d]{0,20}(\d{1,6})", cleaned, re.I)
-    if m_lot:
-        extracted["Lot Size"] = int(m_lot.group(1))
-    m_issue = re.search(r"(?:issue\s*size|total\s*issue)[^\d]{0,25}(\d+(?:\.\d+)?)\s*(?:cr|crore)", cleaned, re.I)
-    if m_issue:
-        extracted["Issue Size (₹ Cr)"] = float(m_issue.group(1))
-    m_pb = re.search(r"(?:price\s*band|issue\s*price)[^\d]{0,20}(\d+(?:\.\d+)?\s*(?:-|to)\s*\d+(?:\.\d+)?)", cleaned, re.I)
-    if m_pb:
-        extracted["Price Band (₹)"] = m_pb.group(1)
-    return extracted
-
-
-def parse_uploaded_report(uploaded_file) -> pd.DataFrame:
-    name = uploaded_file.name.lower()
-    raw = uploaded_file.getvalue()
-    if name.endswith(".csv"):
-        return pd.read_csv(io.BytesIO(raw))
-    if name.endswith((".xlsx", ".xls")):
-        return pd.read_excel(io.BytesIO(raw))
-    if name.endswith(".json"):
-        data = json.loads(raw.decode("utf-8", errors="ignore"))
-        return pd.DataFrame(data if isinstance(data, list) else [data])
-    text = raw.decode("utf-8", errors="ignore")
-    if name.endswith(".pdf"):
+def fetch_rss_ipo_leads() -> list:
+    rss_urls = [
+        "https://www.moneycontrol.com/rss/ipo.xml",
+        "https://economictimes.indiatimes.com/markets/ipos/rssfeeds/18076646.cms",
+    ]
+    out = []
+    headers = {"User-Agent": "Mozilla/5.0"}
+    for url in rss_urls:
         try:
-            from pypdf import PdfReader
-            reader = PdfReader(io.BytesIO(raw))
-            text = "\n".join(pg.extract_text() or "" for pg in reader.pages)
+            r = requests.get(url, headers=headers, timeout=10)
+            if r.status_code != 200:
+                continue
+            titles = re.findall(r"<title><!\[CDATA\[(.*?)\]\]></title>|<title>(.*?)</title>", r.text, flags=re.S)
+            for t1, t2 in titles[:15]:
+                title = re.sub(r"\s+", " ", (t1 or t2 or "")).strip()
+                if "ipo" in title.lower() and len(title) > 8:
+                    out.append({
+                        "IPO Name": title[:90],
+                        "Segment": "SME" if "sme" in title.lower() else "Mainboard",
+                        "Exchange": "NSE/BSE",
+                        "Status": "Upcoming",
+                        "Source": "RSS Feed",
+                    })
         except Exception:
-            pass
-    fields = extract_fields_from_text(re.sub(r"<[^>]+>", " ", text))
-    fields["IPO Name"] = uploaded_file.name.rsplit(".", 1)[0]
-    return pd.DataFrame([fields])
+            continue
+    return out
 
 
 @st.cache_data(ttl=300)
-def get_live_ipo_data():
-    session = requests.Session()
-    base_headers = {"User-Agent": "Mozilla/5.0", "Accept-Language": "en-US,en;q=0.9"}
-    api_headers = {**base_headers, "Accept": "application/json", "Referer": "https://www.nseindia.com/market-data/all-upcoming-issues-ipo"}
+def fetch_all_sources_data(sheet_csv_url: str = ""):
+    """Fetch & combine Open, Upcoming, Closed, GMP data from all possible public sources."""
+    base_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    records = []
+    source_stats = {}
+
+    # 1. NSE India API (Open, Upcoming, Closed)
+    nse_count = 0
     try:
+        session = requests.Session()
+        api_headers = {
+            **base_headers,
+            "Accept": "application/json",
+            "Referer": "https://www.nseindia.com/market-data/all-upcoming-issues-ipo",
+        }
         session.get("https://www.nseindia.com/", headers=base_headers, timeout=10)
-        resp = session.get("https://www.nseindia.com/api/ipo-current-issue", headers=api_headers, timeout=15)
-        resp.raise_for_status()
-        payload = resp.json()
-        if isinstance(payload, list):
-            return payload
-        if isinstance(payload, dict):
-            for key in ("data", "ipoList", "records"):
-                if isinstance(payload.get(key), list):
-                    return payload[key]
+        endpoints = [
+            ("Open", "https://www.nseindia.com/api/ipo-current-issue"),
+            ("Upcoming", "https://www.nseindia.com/api/all-upcoming-issues?category=ipo"),
+            ("Closed", "https://www.nseindia.com/api/public-past-issues"),
+        ]
+        for st_label, url in endpoints:
+            try:
+                r = session.get(url, headers=api_headers, timeout=15)
+                if r.status_code == 200:
+                    payload = r.json()
+                    items = payload if isinstance(payload, list) else (
+                        payload.get("data") or payload.get("ipoList") or payload.get("records") or []
+                    )
+                    for item in items:
+                        if not isinstance(item, dict):
+                            continue
+                        name = str(item.get("companyName") or item.get("COMPANY_NAME") or item.get("symbol") or "").strip()
+                        if not name:
+                            continue
+                        seg_raw = str(item.get("segment") or item.get("series") or item.get("SERIES") or "").lower()
+                        records.append({
+                            "IPO Name": name,
+                            "Symbol": str(item.get("symbol") or item.get("SYMBOL") or "").strip(),
+                            "Segment": "SME" if ("sme" in seg_raw or seg_raw == "sm") else "Mainboard",
+                            "Exchange": "NSE",
+                            "Open Date": item.get("issueStartDate") or item.get("ipoStartDate") or item.get("openDate") or "",
+                            "Close Date": item.get("issueEndDate") or item.get("ipoEndDate") or item.get("closeDate") or "",
+                            "Price Band (₹)": item.get("issuePrice") or item.get("priceBand") or item.get("ISSUE_PRICE") or "",
+                            "Listing Price (₹)": pd.to_numeric(item.get("listingPrice") or item.get("LISTING_PRICE"), errors="coerce"),
+                            "Subscription (x)": pd.to_numeric(item.get("noOfTime") or item.get("subscription"), errors="coerce"),
+                            "GMP (₹)": None,
+                            "Status": st_label,
+                            "Source": "NSE",
+                        })
+                        nse_count += 1
+            except Exception:
+                continue
     except Exception:
         pass
-    return None
+    source_stats["NSE"] = nse_count
+
+    # 2. InvestorGain (Live GMP, Price, Open/Close, Status)
+    ig_count = 0
+    try:
+        ig_url = "https://www.investorgain.com/report/live-ipo-gmp/331/ipo/"
+        r = requests.get(ig_url, headers=base_headers, timeout=15)
+        if r.status_code == 200:
+            tables = pd.read_html(io.StringIO(r.text))
+            if tables:
+                tdf = tables[0]
+                cols_lower = {c: str(c).lower() for c in tdf.columns}
+                for _, row in tdf.head(50).iterrows():
+                    raw_name = str(row.iloc[0]).strip()
+                    if not raw_name or raw_name.lower() == "nan":
+                        continue
+                    seg = "SME" if "sme" in raw_name.lower() else "Mainboard"
+                    status_guess = "Open" if "open" in raw_name.lower() else ("Closed" if "close" in raw_name.lower() or "listed" in raw_name.lower() else "Upcoming")
+                    gmp_val = None
+                    price_val = ""
+                    open_dt = ""
+                    close_dt = ""
+                    for col, cl in cols_lower.items():
+                        val = str(row[col]).strip()
+                        if val.lower() in ("nan", "none", ""):
+                            continue
+                        if "gmp" in cl and gmp_val is None:
+                            gmp_val = extract_first_number(val)
+                        elif "price" in cl and not price_val:
+                            price_val = val
+                        elif "open" in cl and not open_dt:
+                            open_dt = val
+                        elif "close" in cl and not close_dt:
+                            close_dt = val
+                    records.append({
+                        "IPO Name": re.sub(r"\s*(Open|Upcoming|Closed|Listed|SME)\s*", " ", raw_name, flags=re.I).strip(),
+                        "Symbol": "",
+                        "Segment": seg,
+                        "Exchange": "NSE/BSE",
+                        "Open Date": open_dt,
+                        "Close Date": close_dt,
+                        "Price Band (₹)": price_val,
+                        "Listing Price (₹)": None,
+                        "Subscription (x)": None,
+                        "GMP (₹)": gmp_val,
+                        "Status": status_guess,
+                        "Source": "InvestorGain",
+                    })
+                    ig_count += 1
+    except Exception:
+        pass
+    source_stats["InvestorGain"] = ig_count
+
+    # 3. IPO Watch (Backup GMP & Subscription)
+    iw_count = 0
+    try:
+        iw_url = "https://ipowatch.in/ipo-grey-market-premium-latest-ipo-gmp/"
+        r = requests.get(iw_url, headers=base_headers, timeout=15)
+        if r.status_code == 200:
+            tables = pd.read_html(io.StringIO(r.text))
+            if tables:
+                tdf = tables[0]
+                for _, row in tdf.head(40).iterrows():
+                    raw_name = str(row.iloc[0]).strip()
+                    if not raw_name or raw_name.lower() == "nan":
+                        continue
+                    gmp_val = extract_first_number(row.iloc[1]) if len(row) > 1 else None
+                    price_val = str(row.iloc[2]).strip() if len(row) > 2 else ""
+                    records.append({
+                        "IPO Name": raw_name,
+                        "Symbol": "",
+                        "Segment": "SME" if "sme" in raw_name.lower() else "Mainboard",
+                        "Exchange": "NSE/BSE",
+                        "Open Date": "",
+                        "Close Date": "",
+                        "Price Band (₹)": "" if price_val.lower() == "nan" else price_val,
+                        "Listing Price (₹)": None,
+                        "Subscription (x)": None,
+                        "GMP (₹)": gmp_val,
+                        "Status": "Upcoming",
+                        "Source": "IPOWatch",
+                    })
+                    iw_count += 1
+    except Exception:
+        pass
+    source_stats["IPOWatch"] = iw_count
+
+    # 4. Chittorgarh Public IPO List (Open/Upcoming/Closed Backup)
+    ch_count = 0
+    try:
+        ch_url = "https://www.chittorgarh.com/report/ipo-in-india-list-main-board-sme/82/"
+        r = requests.get(ch_url, headers=base_headers, timeout=15)
+        if r.status_code == 200:
+            tables = pd.read_html(io.StringIO(r.text))
+            if tables:
+                tdf = tables[0]
+                for _, row in tdf.head(40).iterrows():
+                    raw_name = str(row.iloc[0]).strip()
+                    if not raw_name or raw_name.lower() == "nan":
+                        continue
+                    row_txt = str(row.to_dict()).lower()
+                    records.append({
+                        "IPO Name": raw_name,
+                        "Symbol": "",
+                        "Segment": "SME" if "sme" in row_txt else "Mainboard",
+                        "Exchange": "NSE/BSE",
+                        "Open Date": str(row.iloc[1]) if len(row) > 1 else "",
+                        "Close Date": str(row.iloc[2]) if len(row) > 2 else "",
+                        "Price Band (₹)": str(row.iloc[3]) if len(row) > 3 else "",
+                        "Listing Price (₹)": None,
+                        "Subscription (x)": None,
+                        "GMP (₹)": None,
+                        "Status": "Upcoming",
+                        "Source": "Chittorgarh",
+                    })
+                    ch_count += 1
+    except Exception:
+        pass
+    source_stats["Chittorgarh"] = ch_count
+
+    # 5. RSS Feeds (Moneycontrol & Economic Times)
+    rss_items = fetch_rss_ipo_leads()
+    records.extend(rss_items)
+    source_stats["RSS"] = len(rss_items)
+
+    # 6. Optional Google Sheets Published CSV Link
+    gs_count = 0
+    if sheet_csv_url and sheet_csv_url.strip().startswith("http"):
+        try:
+            gdf = pd.read_csv(sheet_csv_url.strip()).rename(columns=RENAME_MAP)
+            for _, row in gdf.iterrows():
+                name = str(row.get("IPO Name") or "").strip()
+                if not name or name.lower() == "nan":
+                    continue
+                d = row.to_dict()
+                d["Source"] = "GoogleSheet"
+                records.append(d)
+                gs_count += 1
+        except Exception:
+            pass
+    if sheet_csv_url:
+        source_stats["GoogleSheet"] = gs_count
+
+    return records, source_stats
+
+
+def merge_records_into_df(df_curr: pd.DataFrame, incoming: list) -> tuple[pd.DataFrame, int, int]:
+    """Smart merge: adds new IPOs and updates GMP/Price/Dates on existing ones."""
+    df_work = normalize_df(df_curr)
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    added, updated = 0, 0
+
+    existing_keys = {clean_name_key(n): idx for idx, n in enumerate(df_work["IPO Name"].astype(str))}
+
+    for rec in incoming:
+        if not isinstance(rec, dict):
+            continue
+        name = str(rec.get("IPO Name") or "").strip()
+        if not name:
+            continue
+        key = clean_name_key(name)
+        if key in existing_keys:
+            idx = existing_keys[key]
+            changed = False
+            for field in ["Symbol", "Open Date", "Close Date", "Price Band (₹)", "Listing Price (₹)", "Subscription (x)", "GMP (₹)", "Lot Size", "Issue Size (₹ Cr)"]:
+                new_val = rec.get(field)
+                old_val = df_work.at[idx, field]
+                if new_val is not None and str(new_val).strip() not in ("", "nan", "None"):
+                    if old_val is None or pd.isna(old_val) or str(old_val).strip() in ("", "nan", "None"):
+                        df_work.at[idx, field] = new_val
+                        changed = True
+            if changed:
+                old_src = str(df_work.at[idx, "Source"] or "")
+                new_src = str(rec.get("Source") or "")
+                if new_src and new_src not in old_src:
+                    df_work.at[idx, "Source"] = f"{old_src}+{new_src}".strip("+")
+                df_work.at[idx, "Updated At"] = now_str
+                updated += 1
+        else:
+            row = {col: rec.get(col) for col in COLUMNS}
+            row["Updated At"] = now_str
+            df_work = pd.concat([df_work, pd.DataFrame([row])], ignore_index=True)
+            existing_keys[key] = len(df_work) - 1
+            added += 1
+
+    return normalize_df(df_work), added, updated
 
 
 st.session_state.setdefault("language", "বাংলা")
 st.session_state.setdefault("auth_user", None)
 if "ipo_data" not in st.session_state:
-    st.session_state.ipo_data = normalize_df(pd.DataFrame(columns=COLUMNS))
+    cached = load_cached_ipos()
+    if cached.empty:
+        records, _ = fetch_all_sources_data(st.session_state.get("gs_url", ""))
+        merged, _, _ = merge_records_into_df(cached, records)
+        st.session_state.ipo_data = merged
+        if not merged.empty:
+            save_cached_ipos(merged)
+    else:
+        st.session_state.ipo_data = cached
 
 if st.session_state.auth_user is None:
     render_auth_gate()
@@ -498,16 +755,6 @@ st.sidebar.markdown(
     unsafe_allow_html=True,
 )
 
-if st.sidebar.button("🗑️ Remove Demo Row"):
-    curr = normalize_df(st.session_state.ipo_data)
-    curr = curr[
-        (curr["Symbol"].astype(str).str.upper() != "DEMO")
-        & (~curr["IPO Name"].astype(str).str.contains("Demo Industries", case=False, na=False))
-    ]
-    st.session_state.ipo_data = normalize_df(curr)
-    st.sidebar.success("Demo row removed.")
-    st.rerun()
-
 if st.sidebar.button("🚪 Logout"):
     st.session_state.auth_user = None
     st.rerun()
@@ -519,34 +766,20 @@ page = st.sidebar.radio(
     [tr("ড্যাশবোর্ড", "Dashboard"), "IPO Database", tr("নতুন IPO যোগ করুন", "Add IPO"), "AI Analysis", tr("তথ্য Import / Export", "Import / Export"), tr("গুরুত্বপূর্ণ নোট", "Important Notes")]
 )
 
-if st.sidebar.button("🔄 Refresh Live IPO Data"):
-    with st.spinner("Fetching NSE IPO data..."):
-        live_data = get_live_ipo_data()
-    if live_data:
-        df_curr = normalize_df(st.session_state.ipo_data)
-        added = 0
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
-        for ipo in live_data:
-            if not isinstance(ipo, dict):
-                continue
-            symbol = str(ipo.get("symbol") or "").strip()
-            name = str(ipo.get("companyName") or symbol).strip()
-            if not name or (symbol and (df_curr["Symbol"].astype(str).str.upper() == symbol.upper()).any()):
-                continue
-            seg = "SME" if "sme" in str(ipo.get("segment") or "").lower() else "Mainboard"
-            new_row = {
-                "IPO Name": name, "Symbol": symbol, "Segment": seg, "Exchange": "NSE",
-                "Open Date": ipo.get("issueStartDate", ""), "Close Date": ipo.get("issueEndDate", ""),
-                "Price Band (₹)": ipo.get("issuePrice", ""), "Listing Price (₹)": None, "Listing Gain %": None,
-                "Subscription (x)": pd.to_numeric(ipo.get("noOfTime"), errors="coerce"),
-                "Status": "NSE Live", "Updated At": now_str,
-            }
-            df_curr = pd.concat([df_curr, pd.DataFrame([new_row])], ignore_index=True)
-            added += 1
-        st.session_state.ipo_data = normalize_df(df_curr)
-        st.sidebar.success(f"Live data fetched! {added} new IPO added.")
+sheet_url = st.sidebar.text_input("Google Sheet CSV Link (Optional)", value=st.session_state.get("gs_url", ""), placeholder="https://docs.google.com/.../pub?output=csv")
+st.session_state["gs_url"] = sheet_url
+
+if st.sidebar.button("🔄 Refresh ALL Sources (Live)"):
+    with st.spinner("Fetching NSE + InvestorGain + IPOWatch + Chittorgarh + RSS..."):
+        records, stats = fetch_all_sources_data(sheet_url)
+    if records:
+        merged, added, updated = merge_records_into_df(st.session_state.ipo_data, records)
+        st.session_state.ipo_data = merged
+        save_cached_ipos(merged)
+        stat_str = " | ".join([f"{k}: {v}" for k, v in stats.items()])
+        st.sidebar.success(f"Done! +{added} new, {updated} updated.\n({stat_str})")
     else:
-        st.sidebar.error(tr("Live data পাওয়া যায়নি।", "Live data unavailable."))
+        st.sidebar.error(tr("কোনো সোর্স থেকেই লাইভ ডেটা পাওয়া যায়নি।", "Could not fetch live data from any source."))
 
 df = normalize_df(st.session_state.ipo_data)
 if not df.empty:
@@ -561,7 +794,7 @@ if not df.empty:
         )
         scores.append(sc)
         verdicts.append(vd)
-        statuses.append(get_ipo_status(r.get("Open Date"), r.get("Close Date")))
+        statuses.append(get_ipo_status(r.get("Open Date"), r.get("Close Date"), r.get("Status")))
         stars.append(subscription_stars(r.get("Subscription (x)")))
         gains.append(round(((lp - up) / up) * 100, 1) if up > 0 and lp > 0 else None)
     df["Live Status"] = statuses
@@ -577,9 +810,9 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
             <div class="rr-logo-wrap">
                 <div class="rr-logo-mark">RR</div>
                 <div>
-                    <div class="rr-pill">NSE • SME • AI TERMINAL</div>
+                    <div class="rr-pill">MULTI-SOURCE • GMP • AI TERMINAL</div>
                     <h1>Radha Rani Invest AI</h1>
-                    <p>{tr("Open, Upcoming ও Closed IPO-র Listing Price ও Score ড্যাশবোর্ড", "Track Open, Upcoming & Closed IPOs with Listing Prices")}</p>
+                    <p>{tr("NSE, InvestorGain, IPOWatch, Chittorgarh ও RSS থেকে Open, Upcoming ও Closed IPO ট্র্যাকার", "Open, Upcoming & Closed IPOs from NSE, InvestorGain, IPOWatch, Chittorgarh & RSS")}</p>
                 </div>
             </div>
         </div>
@@ -601,7 +834,7 @@ if page in ["ড্যাশবোর্ড", "Dashboard"]:
         """,
         unsafe_allow_html=True,
     )
-    front_cols = [c for c in ["IPO Name", "Segment", "Live Status", "Price Band (₹)", "Listing Price (₹)", "Listing Gain %", "Subscription (x)", "Stars", "Score", "AI Verdict"] if c in df.columns]
+    front_cols = [c for c in ["IPO Name", "Segment", "Live Status", "Price Band (₹)", "GMP (₹)", "Listing Price (₹)", "Listing Gain %", "Subscription (x)", "Stars", "Score", "AI Verdict", "Source"] if c in df.columns]
     rest_cols = [c for c in df.columns if c not in front_cols]
     tabs = st.tabs(["All IPOs", "Mainboard", "SME"])
     for idx, tab_name in enumerate(["All", "Mainboard", "SME"]):
@@ -650,9 +883,11 @@ elif page in ["নতুন IPO যোগ করুন", "Add IPO"]:
                 "Listing Price (₹)": float(listing_p) if listing_p > 0 else None,
                 "Lot Size": int(lot), "Revenue (₹ Cr)": float(rev), "PAT (₹ Cr)": float(pat),
                 "Debt (₹ Cr)": float(debt), "GMP (₹)": float(gmp), "Subscription (x)": float(sub),
-                "Status": "Manual", "Updated At": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "Status": "Manual", "Source": "Manual", "Updated At": datetime.now().strftime("%Y-%m-%d %H:%M"),
             }
-            st.session_state.ipo_data = normalize_df(pd.concat([st.session_state.ipo_data, pd.DataFrame([new_row])], ignore_index=True))
+            merged, _, _ = merge_records_into_df(st.session_state.ipo_data, [new_row])
+            st.session_state.ipo_data = merged
+            save_cached_ipos(merged)
             st.success("Saved!")
 
 elif page == "AI Analysis":
@@ -678,11 +913,11 @@ elif page == "AI Analysis":
                 try:
                     from google import genai
                     client = genai.Client(api_key=api_key)
-                    prompt = f"Analyze IPO {chosen} ({row.get('Segment')}), Price Band {row.get('Price Band (₹)')}, Listing Price {row.get('Listing Price (₹)')}, Subscription {row.get('Subscription (x)')}x. Concise Bengali summary, not SEBI advice."
+                    prompt = f"Analyze IPO {chosen} ({row.get('Segment')}), Price Band {row.get('Price Band (₹)')}, GMP ₹{row.get('GMP (₹)')}, Listing Price {row.get('Listing Price (₹)')}, Subscription {row.get('Subscription (x)')}x. Concise Bengali summary, not SEBI advice."
                     resp = None
                     for attempt in range(2):
                         try:
-                            resp = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt)
+                            resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
                             break
                         except Exception as e:
                             if "503" in str(e) or "UNAVAILABLE" in str(e):
@@ -698,13 +933,18 @@ elif page in ["তথ্য Import / Export", "Import / Export"]:
     up = st.file_uploader("Upload CSV or Excel", type=["csv", "xlsx", "xls"])
     if up is not None:
         inc = (pd.read_excel(up) if up.name.lower().endswith((".xlsx", ".xls")) else pd.read_csv(up)).rename(columns=RENAME_MAP)
-        merged = pd.concat([normalize_df(st.session_state.ipo_data), normalize_df(inc)], ignore_index=True).drop_duplicates(subset=["IPO Name"], keep="last")
-        st.session_state.ipo_data = normalize_df(merged)
-        st.success("Merged!")
+        merged, added, updated = merge_records_into_df(st.session_state.ipo_data, inc.to_dict(orient="records"))
+        st.session_state.ipo_data = merged
+        save_cached_ipos(merged)
+        st.success(f"Merged! +{added} new, {updated} updated.")
     st.download_button("Download CSV", normalize_df(st.session_state.ipo_data).to_csv(index=False).encode("utf-8-sig"), "ipo_database.csv", "text/csv")
 
 else:
     st.subheader("Important Notes")
-    st.markdown("- NSE live API does not automatically populate historical listing prices; add or import them for Closed IPOs.\n- Preliminary research only; not SEBI-registered investment advice.")
+    st.markdown(
+        "- **Sources:** NSE India (Open/Upcoming/Closed), InvestorGain (GMP), IPO Watch (GMP backup), Chittorgarh (Mainboard/SME backup), Moneycontrol/ET RSS Feeds, and optional Google Sheet CSV.\n"
+        "- Local cache saved in `ipo_cache.json` so data stays visible even if a live source is temporarily blocked.\n"
+        "- Preliminary research only; not SEBI-registered investment advice."
+    )
 
-st.sidebar.caption("Radha Rani Invest AI • v1.9")
+st.sidebar.caption("Radha Rani Invest AI • v3.1")
