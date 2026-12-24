@@ -46,6 +46,19 @@ st.markdown(
     .stMarkdown, .stText, label, .stCaption, p, span {
         color: #e2e8f0;
     }
+    .stButton > button,
+    .stFormSubmitButton > button,
+    [data-testid="stBaseButton-secondary"] {
+        background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+        color: #ffffff !important;
+        border: 1px solid #93c5fd !important;
+        border-radius: 10px !important;
+        font-weight: 700 !important;
+    }
+    .stButton > button *,
+    .stFormSubmitButton > button * {
+        color: #ffffff !important;
+    }
     button[role="tab"],
     button[role="tab"] * {
         color: #cbd5e1 !important;
@@ -78,7 +91,7 @@ st.markdown(
         border-right: 1px solid rgba(147, 197, 253, 0.25) !important;
     }
     section[data-testid="stSidebar"] * {
-        color: #f1f5f9 !important;
+        color: #f8fafc !important;
         opacity: 1 !important;
     }
     section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] > div {
@@ -393,7 +406,7 @@ def is_within_30_days(open_date_str, close_date_str, status: str) -> bool:
 
     if status == "Upcoming":
         if pd.isna(od):
-            return True  # Date not announced yet, keep in upcoming
+            return True
         return past_limit <= od.date() <= future_limit
 
     return False
@@ -512,7 +525,6 @@ def fetch_all_sources_data(sheet_csv_url: str = ""):
     records = []
     source_stats = {}
 
-    # 1. NSE India API (Open, Upcoming, Closed)
     nse_count = 0
     try:
         session = requests.Session()
@@ -563,7 +575,6 @@ def fetch_all_sources_data(sheet_csv_url: str = ""):
         pass
     source_stats["NSE"] = nse_count
 
-    # 2. InvestorGain (Updated Live GMP URL)
     ig_count = 0
     try:
         ig_url = "https://www.investorgain.com/report/ipo-gmp-live/331/"
@@ -617,7 +628,6 @@ def fetch_all_sources_data(sheet_csv_url: str = ""):
         pass
     source_stats["InvestorGain"] = ig_count
 
-    # 3. IPO Watch (Backup GMP & Subscription)
     iw_count = 0
     try:
         iw_url = "https://ipowatch.in/ipo-grey-market-premium-latest-ipo-gmp/"
@@ -651,7 +661,6 @@ def fetch_all_sources_data(sheet_csv_url: str = ""):
         pass
     source_stats["IPOWatch"] = iw_count
 
-    # 4. Chittorgarh Public IPO List (Open/Upcoming/Closed Backup)
     ch_count = 0
     try:
         ch_url = "https://www.chittorgarh.com/report/ipo-in-india-list-main-board-sme/82/"
@@ -684,12 +693,10 @@ def fetch_all_sources_data(sheet_csv_url: str = ""):
         pass
     source_stats["Chittorgarh"] = ch_count
 
-    # 5. RSS Feeds (Moneycontrol & Economic Times)
     rss_items = fetch_rss_ipo_leads()
     records.extend(rss_items)
     source_stats["RSS"] = len(rss_items)
 
-    # 6. Optional Google Sheets Published CSV Link
     gs_count = 0
     if sheet_csv_url and sheet_csv_url.strip().startswith("http"):
         try:
@@ -833,7 +840,6 @@ if not df.empty:
     df["Score"] = scores
     df["AI Verdict"] = verdicts
     df["Listing Gain %"] = gains
-    # Keep ONLY Open + last/next 30 days Upcoming + last 30 days Closed
     df = df[keep_flags].reset_index(drop=True)
 
 if page in ["ড্যাশবোর্ড", "Dashboard"]:
@@ -928,38 +934,49 @@ elif page == "AI Analysis":
     if df.empty:
         st.info("Add or refresh IPO data first.")
     else:
-        chosen = st.selectbox("Select IPO", df["IPO Name"].tolist())
-        row = df[df["IPO Name"] == chosen].iloc[-1]
-        sc, vd, gmp_pct, reasons = calculate_ipo_verdict(
-            safe_num(row.get("Revenue (₹ Cr)")), safe_num(row.get("PAT (₹ Cr)")),
-            safe_num(row.get("Debt (₹ Cr)")), safe_num(row.get("GMP (₹)")),
-            parse_upper_price(row.get("Price Band (₹)")), safe_num(row.get("Subscription (x)"))
+        st_filter = st.radio(
+            tr("স্ট্যাটাস ফিল্টার", "Status Filter"),
+            ["All", "Open", "Upcoming", "Closed"],
+            horizontal=True,
+            key="ai_analysis_status_filter",
         )
-        st.markdown(f"### {vd} — Score: {sc}/100 | Stars: {row.get('Stars', '—')}")
-        for x in reasons:
-            st.write("•", x)
-        if st.button("🤖 Ask AI Market Analyst (Gemini)"):
-            api_key = st.secrets.get("GEMINI_API_KEY", "")
-            if not api_key:
-                st.error("Add GEMINI_API_KEY in Streamlit Secrets.")
-            else:
-                try:
-                    from google import genai
-                    client = genai.Client(api_key=api_key)
-                    prompt = f"Analyze IPO {chosen} ({row.get('Segment')}), Price Band {row.get('Price Band (₹)')}, GMP ₹{row.get('GMP (₹)')}, Listing Price {row.get('Listing Price (₹)')}, Subscription {row.get('Subscription (x)')}x. Concise Bengali summary, not SEBI advice."
-                    resp = None
-                    for attempt in range(2):
-                        try:
-                            resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
-                            break
-                        except Exception as e:
-                            if "503" in str(e) or "UNAVAILABLE" in str(e):
-                                time.sleep(1.5 * (attempt + 1))
-                                continue
-                            raise
-                    st.markdown(resp.text if resp and getattr(resp, "text", None) else "Gemini temporarily busy (503).")
-                except Exception as e:
-                    st.error(f"AI Error: {e}")
+        filtered_df = df if st_filter == "All" else df[df["Live Status"] == st_filter]
+        if filtered_df.empty:
+            st.warning(tr(f"'{st_filter}' ক্যাটাগরিতে কোনো IPO পাওয়া যায়নি।", f"No IPOs found for '{st_filter}'."))
+        else:
+            chosen = st.selectbox("Select IPO", filtered_df["IPO Name"].tolist())
+            row = filtered_df[filtered_df["IPO Name"] == chosen].iloc[-1]
+            sc, vd, gmp_pct, reasons = calculate_ipo_verdict(
+                safe_num(row.get("Revenue (₹ Cr)")), safe_num(row.get("PAT (₹ Cr)")),
+                safe_num(row.get("Debt (₹ Cr)")), safe_num(row.get("GMP (₹)")),
+                parse_upper_price(row.get("Price Band (₹)")), safe_num(row.get("Subscription (x)"))
+            )
+            st.caption(f"Status: {row.get('Live Status', 'Unknown')} | Segment: {row.get('Segment', '—')}")
+            st.markdown(f"### {vd} — Score: {sc}/100 | Stars: {row.get('Stars', '—')}")
+            for x in reasons:
+                st.write("•", x)
+            if st.button("🤖 Ask AI Market Analyst (Gemini)"):
+                api_key = st.secrets.get("GEMINI_API_KEY", "")
+                if not api_key:
+                    st.error("Add GEMINI_API_KEY in Streamlit Secrets.")
+                else:
+                    try:
+                        from google import genai
+                        client = genai.Client(api_key=api_key)
+                        prompt = f"Analyze IPO {chosen} ({row.get('Segment')}), Status {row.get('Live Status')}, Price Band {row.get('Price Band (₹)')}, GMP ₹{row.get('GMP (₹)')}, Listing Price {row.get('Listing Price (₹)')}, Subscription {row.get('Subscription (x)')}x. Concise Bengali summary, not SEBI advice."
+                        resp = None
+                        for attempt in range(2):
+                            try:
+                                resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+                                break
+                            except Exception as e:
+                                if "503" in str(e) or "UNAVAILABLE" in str(e):
+                                    time.sleep(1.5 * (attempt + 1))
+                                    continue
+                                raise
+                        st.markdown(resp.text if resp and getattr(resp, "text", None) else "Gemini temporarily busy (503).")
+                    except Exception as e:
+                        st.error(f"AI Error: {e}")
 
 elif page in ["তথ্য Import / Export", "Import / Export"]:
     st.subheader("Import / Export")
@@ -981,4 +998,4 @@ else:
         "- Preliminary research only; not SEBI-registered investment advice."
     )
 
-st.sidebar.caption("Radha Rani Invest AI • v3.3")
+st.sidebar.caption("Radha Rani Invest AI • v3.4")
