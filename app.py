@@ -46,6 +46,12 @@ st.markdown(
     .stMarkdown, .stText, label, .stCaption, p, span {
         color: #e2e8f0;
     }
+    [data-testid="stAlert"] *,
+    [data-testid="stNotification"] * {
+        color: #0f172a !important;
+        opacity: 1 !important;
+        font-weight: 600 !important;
+    }
     .stButton > button,
     .stFormSubmitButton > button,
     [data-testid="stBaseButton-secondary"] {
@@ -984,16 +990,30 @@ elif page == "AI Analysis":
                         from google import genai
                         client = genai.Client(api_key=api_key)
                         prompt = f"Analyze IPO {chosen} ({row.get('Segment')}), Status {row.get('Live Status')}, Price Band {row.get('Price Band (₹)')}, GMP ₹{row.get('GMP (₹)')}, Listing Price {row.get('Listing Price (₹)')}, Subscription {row.get('Subscription (x)')}x. Concise Bengali summary, not SEBI advice."
+                        models_to_try = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
                         resp = None
-                        for attempt in range(2):
-                            try:
-                                resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+                        last_err = None
+                        for m_name in models_to_try:
+                            for attempt in range(2):
+                                try:
+                                    resp = client.models.generate_content(
+                                        model=m_name,
+                                        contents=prompt,
+                                    )
+                                    break
+                                except Exception as e:
+                                    last_err = e
+                                    err_txt = str(e)
+                                    if "404" in err_txt or "NOT_FOUND" in err_txt:
+                                        break
+                                    if "503" in err_txt or "UNAVAILABLE" in err_txt:
+                                        time.sleep(1.5 * (attempt + 1))
+                                        continue
+                                    raise
+                            if resp is not None:
                                 break
-                            except Exception as e:
-                                if "503" in str(e) or "UNAVAILABLE" in str(e):
-                                    time.sleep(1.5 * (attempt + 1))
-                                    continue
-                                raise
+                        if resp is None and last_err is not None:
+                            raise last_err
                         st.markdown(resp.text if resp and getattr(resp, "text", None) else "Gemini temporarily busy (503).")
                     except Exception as e:
                         st.error(f"AI Error: {e}")
@@ -1018,4 +1038,4 @@ else:
         "- Preliminary research only; not SEBI-registered investment advice."
     )
 
-st.sidebar.caption("Radha Rani Invest AI • v3.5")
+st.sidebar.caption("Radha Rani Invest AI • v3.6")
